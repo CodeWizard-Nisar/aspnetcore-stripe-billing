@@ -41,6 +41,85 @@ curl -k https://localhost:7265/health
 
 Work down this list. Each step tells you what the result means, so you are not guessing.
 
+## 0. Is the Docker daemon running at all?
+
+Before anything else. If you see this on Windows:
+
+```
+failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine;
+check if the path is correct and the daemon is running
+```
+
+or this on macOS or Linux:
+
+```
+Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?
+```
+
+then **Docker Desktop is installed but not started**. The `docker` CLI is just a client; it
+talks to the engine over that pipe/socket, and the pipe only exists while the engine runs.
+Nothing about SQL Server is involved yet.
+
+Launch Docker Desktop and wait for the tray icon to read *Engine running*. Confirm with:
+
+```bash
+docker version
+```
+
+A **Server** section in the output means the daemon is up. Only a Client section means it
+is not.
+
+### If Docker Desktop will not start
+
+Three causes dominate on a managed or corporate machine:
+
+- **WSL2 is not enabled.** Run `wsl --status` in an elevated PowerShell. If WSL is missing,
+  `wsl --install` needs administrator rights, which you may not have.
+- **Your account is not in the `docker-users` group.** Docker Desktop installs but refuses
+  to start. Adding yourself needs an administrator.
+- **Licensing.** Docker Desktop requires a paid subscription for companies above a size
+  threshold. Some IT departments block it for that reason alone.
+
+If any of those apply, do not fight it — use the no-Docker option below. Nothing in this
+project needs containers; they are a convenience for getting a database.
+
+## No-Docker alternative: SQL Server LocalDB
+
+LocalDB is a lightweight SQL Server that ships with Visual Studio and the Data Storage
+workload. It needs **no administrator rights and no Docker**, which makes it the practical
+choice on a locked-down work machine. Windows only.
+
+Check whether you already have it:
+
+```bash
+sqllocaldb info
+```
+
+If that prints `MSSQLLocalDB`, you are done — start it:
+
+```bash
+sqllocaldb start MSSQLLocalDB
+```
+
+Then point the app at it. In **`src/Meterly.Web/appsettings.Development.json`** and
+**`src/Meterly.Jobs/appsettings.Development.json`**, replace the `Meterly` connection
+string with:
+
+```json
+"Meterly": "Server=(localdb)\\MSSQLLocalDB;Database=Meterly;Trusted_Connection=True;MultipleActiveResultSets=False;TrustServerCertificate=True"
+```
+
+Note the doubled backslash — it is a JSON escape, and a single one is a parse error.
+`Trusted_Connection=True` uses your Windows account, so there is no password anywhere.
+
+Everything in this project works on LocalDB: the migration's filtered indexes, `rowversion`
+columns and all the rest are full SQL Server engine features, not Enterprise ones. The only
+practical difference is that LocalDB is single-user and stops when idle, which is fine for
+development and irrelevant to any of the billing logic.
+
+> If you take this path, do not commit the changed connection strings — or do, but be aware
+> they will not work for anyone cloning the repo without LocalDB.
+
 ## 1. Is the container actually running?
 
 ```bash

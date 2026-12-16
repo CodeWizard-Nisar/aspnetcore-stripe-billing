@@ -51,8 +51,9 @@ if (app.Environment.IsDevelopment())
             "    docker compose ps\n" +
             "    docker compose logs sqlserver\n" +
             "If port 1433 is already in use on this machine, set MSSQL_PORT in .env and " +
-            "update the port in appsettings.Development.json to match. " +
-            "See docs/getting-started.md.");
+            "update the port in appsettings.Development.json to match.\n" +
+            "No Docker? On Windows, SQL Server LocalDB works instead and needs no admin " +
+            "rights. See docs/getting-started.md.");
 
         throw;
     }
