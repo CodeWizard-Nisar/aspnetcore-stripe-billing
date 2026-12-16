@@ -98,6 +98,12 @@ dotnet run --project src/Meterly.Web
 The app applies migrations and seeds the plan catalogue on first run in Development, then
 serves the pricing page on `https://localhost:7265`.
 
+> SQL Server accepts TCP connections several seconds before it accepts a **login**, so
+> starting the app immediately after the container can still fail. Wait for
+> `docker compose ps` to show `Up (healthy)`. If you cannot connect at all, work through
+> [docs/getting-started.md](docs/getting-started.md) — it covers the port-1433 clash with
+> an existing SQL Server install, which is the usual cause on a work machine.
+
 ```bash
 dotnet test
 ```
@@ -143,6 +149,8 @@ compile and only one is right. The skipped tests are the specification.
 
 ## Reading
 
+- [docs/getting-started.md](docs/getting-started.md) — running it locally, and a
+  step-by-step guide to diagnosing a SQL Server connection failure
 - [docs/domain-model.md](docs/domain-model.md) — the model, the `Core` boundary, why the
   webhook table is an inbox, and why reconciliation never self-heals
 

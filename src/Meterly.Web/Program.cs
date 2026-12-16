@@ -1,5 +1,6 @@
 using Meterly.Infrastructure;
 using Meterly.Infrastructure.Persistence;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -28,8 +29,33 @@ if (app.Environment.IsDevelopment())
 {
     await using var scope = app.Services.CreateAsyncScope();
     var db = scope.ServiceProvider.GetRequiredService<MeterlyDbContext>();
-    await db.Database.MigrateAsync();
-    await PlanSeeder.SeedAsync(db);
+
+    try
+    {
+        await db.Database.MigrateAsync();
+        await PlanSeeder.SeedAsync(db);
+    }
+    catch (SqlException ex)
+    {
+        // WHY catch and re-explain rather than letting it bubble: the raw SqlException for
+        // an unreachable server is "A network-related or instance-specific error occurred
+        // while establishing a connection to SQL Server", which is true, unhelpful, and
+        // sends people hunting for a bug in the application. On a fresh clone the cause is
+        // almost always that the database container is not running yet. An error message
+        // that names the fix is worth the six lines.
+        app.Logger.LogCritical(
+            ex,
+            "Could not reach SQL Server. Is the database container running? Start it with:\n" +
+            "    docker compose up -d sqlserver\n" +
+            "then wait ~30s for it to accept logins and try again. Check it with:\n" +
+            "    docker compose ps\n" +
+            "    docker compose logs sqlserver\n" +
+            "If port 1433 is already in use on this machine, set MSSQL_PORT in .env and " +
+            "update the port in appsettings.Development.json to match. " +
+            "See docs/getting-started.md.");
+
+        throw;
+    }
 }
 else
 {
