@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <RootNamespace>Meterly.Web</RootNamespace>
+    <!-- A stable id so `dotnet user-secrets` keeps pointing at the same store between
+         machines and clones. WHY user-secrets at all: it keeps the Stripe secret key in
+         ~/.microsoft/usersecrets, OUTSIDE the repository, so it cannot be committed by
+         accident. See .env.example for the full list of what has to be set. -->
+    <UserSecretsId>meterly-aspnetcore-stripe-billing</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Gives the /health endpoint an actual database probe rather than a liveness lie:
+         "the process is up" and "the database is reachable" are different questions, and
+         docker-compose waits on the second one. -->
+    <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Meterly.Core\Meterly.Core.csproj" />
+    <ProjectReference Include="..\Meterly.Infrastructure\Meterly.Infrastructure.csproj" />
+    <ProjectReference Include="..\Meterly.Billing\Meterly.Billing.csproj" />
+  </ItemGroup>
+
+</Project>

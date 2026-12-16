@@ -1,0 +1,51 @@
+@model Meterly.Core.Catalog.Plan
+@using Meterly.Core.Catalog
+
+<div class="col">
+    <div class="card h-100 plan-card">
+        <div class="card-body">
+            <h3 class="card-title h5">@Model.Name</h3>
+            <p class="plan-price">
+                @if (Model.Interval == BillingInterval.None)
+                {
+                    <span>Free</span>
+                }
+                else
+                {
+                    <span>$@((Model.PriceMinor / 100m).ToString("0"))</span>
+                    <small class="text-muted">
+                        /@(Model.Interval == BillingInterval.Yearly ? "year" : "month")
+                    </small>
+                }
+            </p>
+            <p class="card-text text-muted">@Model.Description</p>
+            <ul class="list-unstyled small">
+                <li>@Model.IncludedCallsPerPeriod.ToString("N0") API calls included</li>
+                @if (Model.OveragePricePerCallMicros > 0)
+                {
+                    @* Micros to a displayable per-call price: 1,000,000 micros is one dollar. *@
+                    <li>
+                        then $@((Model.OveragePricePerCallMicros / 1_000_000m).ToString("0.000"))
+                        per extra call
+                    </li>
+                }
+                else
+                {
+                    <li>hard quota &mdash; no overage billing</li>
+                }
+                @if (Model.TrialDays > 0)
+                {
+                    <li><strong>@Model.TrialDays-day free trial</strong></li>
+                }
+                <li>@(Model.RequiresPaymentMethod ? "Card required" : "No card required")</li>
+            </ul>
+        </div>
+        <div class="card-footer bg-transparent border-0">
+            @* Inert until Phase 2 wires up Checkout. Disabled rather than hidden so the
+               page honestly shows what is not built yet. *@
+            <button class="btn btn-outline-secondary w-100" disabled>
+                Available in Phase 2
+            </button>
+        </div>
+    </div>
+</div>

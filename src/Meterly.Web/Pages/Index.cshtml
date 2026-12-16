@@ -1,0 +1,75 @@
+﻿@page
+@model Meterly.Web.Pages.IndexModel
+@using Meterly.Core.Catalog
+@{
+    ViewData["Title"] = "Pricing";
+}
+
+<div class="pricing-intro">
+    <h1>Billing for a developer API</h1>
+    <p class="lead">
+        Meterly is a fictional product whose only purpose is to make billing behaviour
+        visible: trials converting, payments failing and recovering, mid-cycle upgrades
+        prorating, quotas overflowing into overage, and every one of those steps showing
+        up in an admin timeline.
+    </p>
+    <p class="text-muted">
+        <strong>Phase 1 of 6 complete.</strong> The domain model and schema exist. Nothing
+        is wired to Stripe yet &mdash; the buttons below are inert until Phase 2 adds
+        Checkout.
+    </p>
+</div>
+
+@functions {
+    // Rendering amounts is a presentation concern, so it lives in the view. The domain
+    // deals in integer minor units and refuses to guess a display format.
+    static string FormatPrice(Plan plan)
+    {
+        var major = plan.PriceMinor / 100m;
+        return plan.Interval switch
+        {
+            BillingInterval.Monthly => $"${major:0}/mo",
+            BillingInterval.Yearly => $"${major:0}/yr",
+            _ => "Free",
+        };
+    }
+}
+
+<ul class="nav nav-pills mb-3" role="tablist">
+    <li class="nav-item">
+        <button class="nav-link active" data-bs-toggle="pill" data-bs-target="#monthly" type="button">Monthly</button>
+    </li>
+    <li class="nav-item">
+        <button class="nav-link" data-bs-toggle="pill" data-bs-target="#yearly" type="button">Yearly &mdash; 2 months free</button>
+    </li>
+</ul>
+
+<div class="tab-content">
+    <div class="tab-pane fade show active" id="monthly">
+        <div class="row row-cols-1 row-cols-md-3 g-4">
+            @foreach (var plan in Model.MonthlyPlans)
+            {
+                <partial name="_PlanCard" model="plan" />
+            }
+        </div>
+    </div>
+    <div class="tab-pane fade" id="yearly">
+        <div class="row row-cols-1 row-cols-md-3 g-4">
+            @foreach (var plan in Model.YearlyPlans)
+            {
+                <partial name="_PlanCard" model="plan" />
+            }
+        </div>
+    </div>
+</div>
+
+<div class="mt-5">
+    <h2 class="h4">Credit packs</h2>
+    <p>
+        Need more than your plan includes? Buy
+        <strong>@PlanCatalog.CreditPackCalls.ToString("N0") calls</strong> for
+        <strong>$@((PlanCatalog.CreditPackPrice.AmountMinor / 100m).ToString("0"))</strong>,
+        one off. Credits never reset with your billing period &mdash; they are an asset you
+        bought, not a quota.
+    </p>
+</div>

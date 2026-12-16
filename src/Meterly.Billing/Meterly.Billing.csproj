@@ -1,0 +1,19 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Meterly.Billing</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Stripe.net lives HERE and nowhere else. ArchitectureTests asserts that
+         Meterly.Core never acquires this reference, transitively or directly. -->
+    <PackageReference Include="Stripe.net" />
+    <PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" />
+    <PackageReference Include="Microsoft.Extensions.Options.DataAnnotations" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Meterly.Core\Meterly.Core.csproj" />
+  </ItemGroup>
+
+</Project>

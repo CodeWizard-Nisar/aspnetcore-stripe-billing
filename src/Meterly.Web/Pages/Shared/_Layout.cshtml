@@ -1,0 +1,59 @@
+﻿@{
+    // Phase 1 hard-codes the banner. Phase 2 drives it from StripeOptions.IsTestMode so
+    // that it is impossible to have a running instance that does not declare its mode.
+}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@ViewData["Title"] - Meterly</title>
+    <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+</head>
+<body>
+    <!-- TEST MODE BANNER.
+
+         Required by this project's constraints and genuinely load-bearing: anyone
+         demoing a billing integration must be able to tell at a glance whether the
+         card numbers on screen are real. It is deliberately impossible to dismiss. -->
+    <div class="test-mode-banner">
+        <strong>STRIPE TEST MODE</strong>
+        &mdash; no real money moves here. Card <code>4242 4242 4242 4242</code>, any
+        future expiry, any CVC.
+    </div>
+
+    <header>
+        <nav class="navbar navbar-expand-sm navbar-light bg-white border-bottom mb-3">
+            <div class="container">
+                <a class="navbar-brand fw-bold" asp-area="" asp-page="/Index">Meterly</a>
+                <div class="navbar-collapse collapse d-sm-inline-flex justify-content-between">
+                    <ul class="navbar-nav flex-grow-1">
+                        <li class="nav-item">
+                            <a class="nav-link text-dark" asp-area="" asp-page="/Index">Pricing</a>
+                        </li>
+                    </ul>
+                </div>
+            </div>
+        </nav>
+    </header>
+
+    <div class="container">
+        <main role="main" class="pb-3">
+            @RenderBody()
+        </main>
+    </div>
+
+    <footer class="border-top footer text-muted">
+        <div class="container">
+            Meterly &mdash; a reference implementation of production-grade Stripe billing
+            in ASP.NET Core. Test mode only.
+        </div>
+    </footer>
+
+    <script src="~/lib/jquery/dist/jquery.min.js"></script>
+    <script src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="~/js/site.js" asp-append-version="true"></script>
+    @await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

@@ -1,0 +1,76 @@
+## ---------------------------------------------------------------------------
+## SECRETS — these rules come first because they are the ones that matter.
+## ---------------------------------------------------------------------------
+
+# Real environment files. .env.example IS committed (it holds only placeholders);
+# anything else is assumed to hold a real key.
+.env
+.env.*
+!.env.example
+
+# Belt and braces for Stripe keys. A gitignore rule cannot match on file CONTENT, so
+# these catch the filenames people reach for when they are about to do something
+# regrettable. The actual protection is that keys live in user-secrets, outside the
+# repository entirely — plus the scripts/check-no-live-keys.sh pre-commit check, which
+# greps staged content for sk_live and refuses the commit.
+*sk_live*
+*rk_live*
+*secrets.json
+appsettings.*.local.json
+*.pfx
+*.p12
+
+## ---------------------------------------------------------------------------
+## .NET
+## ---------------------------------------------------------------------------
+
+[Bb]in/
+[Oo]bj/
+[Ll]og/
+[Ll]ogs/
+artifacts/
+*.user
+*.userosscache
+*.suo
+*.userprefs
+*.dbmdl
+*.binlog
+.vs/
+.vscode/
+!.vscode/extensions.json
+.idea/
+*.swp
+*~
+
+# Test and coverage output
+[Tt]est[Rr]esult*/
+coverage*.json
+coverage*.xml
+coverage*.info
+*.coverage
+*.trx
+TestResults/
+
+# NuGet
+*.nupkg
+*.snupkg
+packages/
+!packages/build/
+.nuget/
+
+## ---------------------------------------------------------------------------
+## Local data
+## ---------------------------------------------------------------------------
+
+*.mdf
+*.ldf
+*.ndf
+.sqlserver-data/
+
+## ---------------------------------------------------------------------------
+## OS
+## ---------------------------------------------------------------------------
+
+.DS_Store
+Thumbs.db
+desktop.ini

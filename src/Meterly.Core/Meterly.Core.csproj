@@ -1,0 +1,15 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Look at what is NOT here: there is not a single PackageReference.
+       No Stripe.net, no EF Core, no ASP.NET Core, no JSON library.
+
+       That emptiness is the architectural statement. Meterly.Core holds the rules
+       we decided (quota arithmetic, credit consumption order, which state
+       transitions are legal). If a rule needs a package to express itself, the
+       rule has probably leaked an infrastructure concern. -->
+
+  <PropertyGroup>
+    <RootNamespace>Meterly.Core</RootNamespace>
+  </PropertyGroup>
+
+</Project>

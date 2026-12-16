@@ -1,0 +1,43 @@
+<Project>
+
+  <!-- Central Package Management: versions live here, project files carry only
+       PackageReference Include="..." with no Version attribute.
+
+       WHY this matters in a billing codebase specifically: Stripe.net and EF Core
+       must be exactly one version across the whole solution. Two projects resolving
+       two different Stripe.net versions is how you end up with an API-version
+       mismatch that only shows up as a deserialisation failure in production. -->
+
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+
+  <ItemGroup Label="Data access">
+    <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore" Version="10.0.16" />
+  </ItemGroup>
+
+  <ItemGroup Label="Hosting and configuration">
+    <PackageVersion Include="Microsoft.Extensions.Hosting" Version="10.0.1" />
+    <PackageVersion Include="Microsoft.Extensions.Http" Version="10.0.1" />
+    <PackageVersion Include="Microsoft.Extensions.Options.ConfigurationExtensions" Version="10.0.1" />
+    <PackageVersion Include="Microsoft.Extensions.Options.DataAnnotations" Version="10.0.1" />
+  </ItemGroup>
+
+  <ItemGroup Label="Billing provider">
+    <!-- Referenced by Meterly.Billing ONLY. An architecture test in
+         tests/Meterly.Tests fails the build if Meterly.Core ever picks this up. -->
+    <PackageVersion Include="Stripe.net" Version="53.2.1" />
+  </ItemGroup>
+
+  <ItemGroup Label="Testing">
+    <PackageVersion Include="xunit.v3" Version="4.0.4" />
+    <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.5" />
+    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.InMemory" Version="10.0.16" />
+  </ItemGroup>
+
+</Project>

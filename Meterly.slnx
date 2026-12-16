@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Meterly.Billing/Meterly.Billing.csproj" />
+    <Project Path="src/Meterly.Core/Meterly.Core.csproj" />
+    <Project Path="src/Meterly.Infrastructure/Meterly.Infrastructure.csproj" />
+    <Project Path="src/Meterly.Jobs/Meterly.Jobs.csproj" />
+    <Project Path="src/Meterly.Web/Meterly.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Meterly.Tests/Meterly.Tests.csproj" />
+  </Folder>
+</Solution>

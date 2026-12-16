@@ -1,0 +1,24 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Meterly.Tests</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <!-- xunit.v3 ships its own Microsoft.Testing.Platform entry point, so the project is
+         its own test runner executable. See dotnet.config at the repo root for the
+         `dotnet test` opt-in that goes with it. -->
+    <OutputType>Exe</OutputType>
+    <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Meterly.Core\Meterly.Core.csproj" />
+    <ProjectReference Include="..\..\src\Meterly.Billing\Meterly.Billing.csproj" />
+    <ProjectReference Include="..\..\src\Meterly.Infrastructure\Meterly.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>

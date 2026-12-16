@@ -1,2 +1,154 @@
 # aspnetcore-stripe-billing
-Stripe billing in ASP.NET Core 10. Subscriptions, metered overage and one-off purchases, with the parts that break in production: duplicate and out-of-order webhooks, idempotency keys, 3DS, dunning and reconciliation.
+
+Production-grade Stripe billing in ASP.NET Core 10, built as a public reference project.
+Subscriptions, trials, metered overage and one-off purchases — with the parts that
+actually break in production: duplicate and out-of-order webhooks, idempotency keys, 3-D
+Secure, dunning and reconciliation.
+
+**Stripe test mode throughout.** The application refuses to start with a live key.
+
+---
+
+## The product: "Meterly"
+
+A fictional developer API, deliberately tiny so that the billing logic is the subject.
+
+| Plan | Price | Included calls | Trial |
+|---|---|---|---|
+| Free | $0 | 1,000/month | — (no card) |
+| Pro | $29/mo or $290/yr | 50,000/month | 14 days |
+| Scale | $99/mo or $990/yr | 500,000/month | — |
+
+- **Credit packs** — $49 for 100,000 extra calls, one off. Credits do not reset with the
+  billing period.
+- **Overage** — $0.001 per call above the allowance, billed at period end.
+
+## Why this repository exists
+
+Most Stripe tutorials stop at "create a Checkout Session and redirect". That is the easy
+20%. This one is about the other 80%:
+
+- A webhook is delivered **twice**. Does the customer get two credit packs?
+- A webhook is delivered **out of order**. Does a converted trial revert to trialing?
+- Your handler **crashes**. Is the event gone, or can you replay it?
+- A card needs **3-D Secure** and the customer closes the tab. What state are you in?
+- Your database says `active` and Stripe says `canceled`. **Which one is wrong?**
+- An outbound call **times out**. Did it succeed? Is retrying safe?
+
+## Status
+
+Built in six phases, each one explained before it is written. **Push after every phase**,
+finished or not — a public repository that is visibly growing is part of the point.
+
+| Phase | | |
+|---|---|---|
+| 1 | **Domain and data model** | ✅ done |
+| 2 | Checkout and subscription lifecycle | — |
+| 3 | Webhooks: signatures, inbox, exactly-once, ordering, dead-lettering | — |
+| 4 | Failure paths: 3DS, dunning, test clocks, refunds | — |
+| 5 | Metered usage and nightly reconciliation | — |
+| 6 | Tests and docs | — |
+
+**Done means:** subscribe to Pro with a trial → trial converts → a payment fails and
+recovers → upgrade to Scale mid-cycle with proration → buy a credit pack → exceed quota and
+get billed overage → cancel. Every step visible in the admin timeline.
+
+## Repository layout
+
+```
+src/
+  Meterly.Core             domain model and rules — ZERO package references, no Stripe types
+  Meterly.Billing          Stripe integration and webhook processing (Stripe.net lives here)
+  Meterly.Infrastructure   EF Core 10, SQL Server, migrations
+  Meterly.Web              Razor Pages + API
+  Meterly.Jobs             Worker: reconciliation, dunning, inbox draining
+tests/
+  Meterly.Tests            unit, architecture and (Phase 6) integration tests
+docs/
+  domain-model.md          Phase 1 — the model, and why it is shaped this way
+```
+
+The boundary between `Core` and `Billing` is enforced by a test, not a convention:
+[`CoreBoundaryTests`](tests/Meterly.Tests/Architecture/CoreBoundaryTests.cs) fails the
+build if `Meterly.Core` ever acquires a reference to Stripe.net, EF Core or ASP.NET Core.
+
+## Requirements
+
+- [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) — the current LTS,
+  supported to November 2028. **Do not target .NET 8 or 9**; both left support on
+  10 November 2026.
+- Docker, for SQL Server
+- [Stripe CLI](https://stripe.com/docs/stripe-cli), from Phase 2
+
+## Getting started
+
+```bash
+git clone https://github.com/CodeWizard-Nisar/aspnetcore-stripe-billing.git
+cd aspnetcore-stripe-billing
+```
+
+```bash
+docker compose up -d sqlserver
+```
+
+```bash
+dotnet run --project src/Meterly.Web
+```
+
+The app applies migrations and seeds the plan catalogue on first run in Development, then
+serves the pricing page on `https://localhost:7265`.
+
+```bash
+dotnet test
+```
+
+> 60 tests pass. 17 are **skipped on purpose** — they are the specification for the
+> `// TODO(nisar)` exercises described below.
+
+### Stripe keys (from Phase 2)
+
+Keys never go in a file inside the repository. Use user-secrets, which stores them under
+`~/.microsoft/usersecrets/`:
+
+```bash
+dotnet user-secrets set "Stripe:SecretKey" "sk_test_..." --project src/Meterly.Web
+```
+
+See [`.env.example`](.env.example) for the full list. Get test keys from
+[dashboard.stripe.com/test/apikeys](https://dashboard.stripe.com/test/apikeys) — note
+`/test/` in the URL.
+
+**Meterly refuses to start with a key beginning `sk_live_`.** That check is in
+[`StripeOptions.Validate()`](src/Meterly.Billing/Configuration/StripeOptions.cs) and is not
+configurable. There is also a pre-commit hook that greps staged content for live keys,
+because `.gitignore` matches filenames and the way a key actually reaches a repository is
+pasted into a file that is already tracked:
+
+```bash
+ln -s ../../scripts/check-no-live-keys.sh .git/hooks/pre-commit
+```
+
+## Learning exercises
+
+This project is built to be learned from, so four pieces are deliberately left
+unimplemented, marked `// TODO(nisar)` with a hint. Each is a place where two answers
+compile and only one is right. The skipped tests are the specification.
+
+| Where | The decision it forces |
+|---|---|
+| `Money.Add` / `Subtract` | What happens when currencies differ — and what zero means |
+| `QuotaCalculator.Calculate` | Plan allowance or credits first? And where does overage round? |
+| `CreditPack.Consume` | Why is time a parameter? What does an expired pack do? |
+| `Subscription.ShouldApply` | The equal-timestamp case in the out-of-order guard |
+
+## Reading
+
+- [docs/domain-model.md](docs/domain-model.md) — the model, the `Core` boundary, why the
+  webhook table is an inbox, and why reconciliation never self-heals
+
+Coming in later phases: `docs/webhooks.md`, `docs/idempotency.md`, `docs/testing.md`,
+`docs/what-breaks-in-production.md`.
+
+## Licence
+
+MIT.

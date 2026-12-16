@@ -1,0 +1,24 @@
+<Project>
+
+  <PropertyGroup>
+    <!-- .NET 10 is the current LTS (supported to Nov 2028). .NET 8 and 9 are both
+         out of support as of 10 Nov 2026, so nothing here may target them. -->
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+
+    <!-- Billing code is the last place you want a silent null or an unobserved
+         result. Warnings are errors so a sloppy nullable annotation cannot ship. -->
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+
+    <!-- Deterministic builds make "the binary in CI is the binary I tested" checkable. -->
+    <Deterministic>true</Deterministic>
+    <ContinuousIntegrationBuild Condition="'$(CI)' == 'true'">true</ContinuousIntegrationBuild>
+
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
+  </PropertyGroup>
+
+</Project>

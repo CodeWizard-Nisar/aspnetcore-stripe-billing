@@ -1,0 +1,89 @@
+# Local development stack: SQL Server, the web app, and the worker.
+#
+# Quick start:
+#   docker compose up -d sqlserver     # database only; run the apps from your IDE
+#   docker compose up                  # everything
+#
+# WHY the database is a separate service you can start on its own: most of the work on
+# this project happens with the apps running from an IDE under a debugger, against a
+# containerised database. Being able to start just the dependency is the common case.
+
+services:
+  sqlserver:
+    # Phase 1 uses SQL Server 2022. WHY pin a major version rather than :latest: a
+    # database engine upgrade changing behaviour under you, silently, on a `docker pull`,
+    # is not a thing you want to debug while chasing a billing bug.
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: meterly-sqlserver
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: "${MSSQL_SA_PASSWORD:-Meterly_Dev_Pa55word!}"
+      MSSQL_PID: Developer
+    ports:
+      - "1433:1433"
+    volumes:
+      - meterly-sqldata:/var/opt/mssql
+    healthcheck:
+      # WHY a real query rather than a port check: SQL Server accepts TCP connections for
+      # several seconds before it will accept logins, so a port check reports healthy
+      # while the app's first connection still fails. Both services below wait on
+      # service_healthy, and that is only useful if "healthy" means "will serve a query".
+      test:
+        [
+          "CMD-SHELL",
+          "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -C -Q 'SELECT 1' || exit 1",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  web:
+    build:
+      context: .
+      dockerfile: src/Meterly.Web/Dockerfile
+    container_name: meterly-web
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_HTTP_PORTS: "8080"
+      ConnectionStrings__Meterly: "Server=sqlserver,1433;Database=Meterly;User Id=sa;Password=${MSSQL_SA_PASSWORD:-Meterly_Dev_Pa55word!};TrustServerCertificate=True;Encrypt=True"
+      # Stripe keys come from your shell or a .env file, NEVER from this file.
+      # See .env.example.
+      Stripe__SecretKey: "${Stripe__SecretKey:-}"
+      Stripe__PublishableKey: "${Stripe__PublishableKey:-}"
+      Stripe__WebhookSigningSecret: "${Stripe__WebhookSigningSecret:-}"
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+
+  jobs:
+    build:
+      context: .
+      dockerfile: src/Meterly.Jobs/Dockerfile
+    container_name: meterly-jobs
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+      # WHY the worker waits for the web app and not just the database: in development the
+      # web app applies migrations at startup (see the comment in Program.cs about why
+      # that is a development-only shortcut). The worker queries tables that do not exist
+      # until it has. In production, migrations are a separate deployment step and this
+      # dependency goes away.
+      web:
+        condition: service_healthy
+    environment:
+      DOTNET_ENVIRONMENT: Development
+      ConnectionStrings__Meterly: "Server=sqlserver,1433;Database=Meterly;User Id=sa;Password=${MSSQL_SA_PASSWORD:-Meterly_Dev_Pa55word!};TrustServerCertificate=True;Encrypt=True"
+      Stripe__SecretKey: "${Stripe__SecretKey:-}"
+      Stripe__WebhookSigningSecret: "${Stripe__WebhookSigningSecret:-}"
+
+volumes:
+  meterly-sqldata:
