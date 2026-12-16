@@ -27,10 +27,23 @@ dotnet run --project src/Meterly.Web
 ```
 
 On first run the app creates the database, applies the migration and seeds the plan
-catalogue, then serves the pricing page. Verify independently of the UI:
+catalogue, then serves the pricing page on **https://localhost:7021**
+(or http://localhost:5080).
+
+Watch the console for `Applying migration '…_InitialSchema'` — that line is the proof the
+database connection worked. It appears once; on later runs the migration is already
+applied and the app starts silently.
+
+First time only, so your browser trusts the development certificate:
 
 ```bash
-curl -k https://localhost:7265/health
+dotnet dev-certs https --trust
+```
+
+Verify independently of the UI:
+
+```bash
+curl -k https://localhost:7021/health
 ```
 
 `Healthy` means the app reached the database.
@@ -131,8 +144,15 @@ docker compose ps
 | No `meterly-sqlserver` row | Never started it — run `docker compose up -d sqlserver` |
 | `Exited (1)` | It started and died — go to step 2 |
 | `Up (health: starting)` | Still booting; wait 30s and re-check |
-| `Up (unhealthy)` | Running but rejecting logins — go to step 2 |
+| `Up (unhealthy)` | Either it is rejecting logins, **or** the healthcheck itself is broken while the server is fine — see the note below |
 | `Up (healthy)` | The database is fine; the problem is the connection string — go to step 4 |
+
+> **`unhealthy` does not necessarily mean the database is down.** The healthcheck shells
+> out to `sqlcmd` inside the container, and if that binary is not where the check expects,
+> the check fails for ever against a perfectly healthy server. Step 4 settles it by running
+> a real query. And if you are starting the app yourself with `dotnet run`, the healthcheck
+> is irrelevant to you entirely — only `docker compose up` uses it, to decide when the
+> `web` and `jobs` services may start.
 
 ## 2. Why did it die?
 

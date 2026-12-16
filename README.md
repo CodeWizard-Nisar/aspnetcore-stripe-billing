@@ -96,7 +96,13 @@ dotnet run --project src/Meterly.Web
 ```
 
 The app applies migrations and seeds the plan catalogue on first run in Development, then
-serves the pricing page on `https://localhost:7265`.
+serves the pricing page on **https://localhost:7021** (or http://localhost:5080).
+
+First time only, so the browser trusts the development certificate:
+
+```bash
+dotnet dev-certs https --trust
+```
 
 > SQL Server accepts TCP connections several seconds before it accepts a **login**, so
 > starting the app immediately after the container can still fail. Wait for

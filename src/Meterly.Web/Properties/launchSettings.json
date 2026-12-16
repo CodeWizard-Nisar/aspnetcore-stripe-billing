@@ -1,20 +1,27 @@
 {
   "$schema": "https://json.schemastore.org/launchsettings.json",
   "profiles": {
-    "http": {
-      "commandName": "Project",
-      "dotnetRunMessages": true,
-      "launchBrowser": true,
-      "applicationUrl": "http://localhost:5080",
-      "environmentVariables": {
-        "ASPNETCORE_ENVIRONMENT": "Development"
-      }
-    },
+    // The https profile is FIRST deliberately: `dotnet run` with no --launch-profile uses
+    // whichever profile appears first. With http first, the app starts with no HTTPS
+    // endpoint while Program.cs still calls UseHttpsRedirection, which then cannot work
+    // out a port to redirect to and logs a warning on every request.
+    //
+    // It also matters from Phase 2 onward: Stripe requires HTTPS for redirect URLs, and
+    // the Stripe CLI forwards webhooks to an https endpoint.
     "https": {
       "commandName": "Project",
       "dotnetRunMessages": true,
       "launchBrowser": true,
       "applicationUrl": "https://localhost:7021;http://localhost:5080",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      }
+    },
+    "http": {
+      "commandName": "Project",
+      "dotnetRunMessages": true,
+      "launchBrowser": true,
+      "applicationUrl": "http://localhost:5080",
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development"
       }
