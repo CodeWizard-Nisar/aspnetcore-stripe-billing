@@ -13,6 +13,20 @@
 
   <ItemGroup>
     <PackageReference Include="xunit.v3" />
+    <!-- To bind PlanCatalogue from real configuration rather than trusting a hand-built
+         instance: the configuration binder is where the interesting failure lives, and it
+         fails silently. -->
+    <PackageReference Include="Microsoft.Extensions.Configuration.Json" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.Binder" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The Web project's appsettings.json, copied in under a distinct name so a test can
+         assert the COMMITTED catalogue shape is valid. Linked rather than duplicated, so
+         it cannot drift from the file the app actually reads. -->
+    <None Include="..\..\src\Meterly.Web\appsettings.json" Link="appsettings.Web.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
   </ItemGroup>
 
   <ItemGroup>

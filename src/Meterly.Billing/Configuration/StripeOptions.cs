@@ -52,21 +52,15 @@ public sealed class StripeOptions
     [Range(0, 600)]
     public long WebhookToleranceSeconds { get; init; } = 300;
 
-    /// <summary>
-    /// Mapping from "planKey:interval" to a Stripe price id, e.g. "Pro:Monthly" ->
-    /// "price_1Qx...". Populated from configuration in Phase 2.
-    /// </summary>
-    /// <remarks>
-    /// WHY price ids come from configuration rather than the database or source: they are
-    /// unique per Stripe account, so a committed value makes the project unrunnable for
-    /// anyone but its author. Keeping them here — on the Billing side of the Core
-    /// boundary — is also what lets Phase 2 resolve a price id from a plan key the client
-    /// sent, without the client ever naming an amount.
-    /// </remarks>
-    public Dictionary<string, string> PriceIds { get; init; } = [];
-
-    /// <summary>Stripe price id for the one-off credit pack.</summary>
-    public string? CreditPackPriceId { get; init; }
+    // NOTE: price ids used to live here. They moved to
+    // Meterly.Billing.Catalog.PlanCatalogue, bound from the "Plans" section.
+    //
+    // WHY the split: this class holds CREDENTIALS — things that must never be logged,
+    // never be committed, and that come from user-secrets. The catalogue holds
+    // IDENTIFIERS, which are not secret and belong in appsettings.json in plain sight,
+    // visible in source control where a reviewer can check them against the dashboard.
+    // Mixing the two forces you to treat a harmless price id as a secret, or a secret as
+    // harmless. One options class per trust level.
 
     /// <summary>
     /// Refuses to start on anything but a test key.

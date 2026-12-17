@@ -1,3 +1,5 @@
+using Meterly.Billing;
+using Meterly.Billing.Catalog;
 using Meterly.Infrastructure;
 using Meterly.Infrastructure.Persistence;
 using Microsoft.Data.SqlClient;
@@ -7,6 +9,7 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddRazorPages();
 builder.Services.AddMeterlyInfrastructure(builder.Configuration);
+builder.Services.AddMeterlyBilling(builder.Configuration);
 
 // WHY a health check this early: docker-compose needs something to wait on, and the
 // Jobs worker needs to know the schema is up before it starts sweeping. "The process
@@ -15,6 +18,11 @@ builder.Services.AddHealthChecks()
     .AddDbContextCheck<MeterlyDbContext>("database");
 
 var app = builder.Build();
+
+// Report catalogue problems once, at startup, rather than at a customer's checkout.
+BillingServiceCollectionExtensions.LogCatalogueConfiguration(
+    app.Services.GetRequiredService<PlanCatalogue>(),
+    app.Logger);
 
 // Phase 1 applies migrations at startup for developer convenience.
 //
