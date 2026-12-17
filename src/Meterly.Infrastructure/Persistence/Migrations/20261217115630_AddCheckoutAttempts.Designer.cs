@@ -12,7 +12,7 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace Meterly.Infrastructure.Persistence.Migrations
 {
     [DbContext(typeof(MeterlyDbContext))]
-    [Migration("20261217110105_AddCheckoutAttempts")]
+    [Migration("20261217115630_AddCheckoutAttempts")]
     partial class AddCheckoutAttempts
     {
         /// <inheritdoc />
@@ -364,6 +364,9 @@ namespace Meterly.Infrastructure.Persistence.Migrations
 
                     b.Property<Guid>("CustomerId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("FailedAt")
+                        .HasColumnType("datetimeoffset");
 
                     b.Property<string>("FailureReason")
                         .HasMaxLength(500)

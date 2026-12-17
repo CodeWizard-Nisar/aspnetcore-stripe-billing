@@ -73,6 +73,13 @@ public class CheckoutAttempt : Entity
     public DateTimeOffset? CompletedAt { get; private set; }
 
     /// <summary>
+    /// When we gave up on this attempt. Separate from <see cref="Entity.UpdatedAt"/>
+    /// because UpdatedAt moves on every subsequent write, and the admin timeline needs
+    /// the moment the failure happened, not the moment the row was last touched.
+    /// </summary>
+    public DateTimeOffset? FailedAt { get; private set; }
+
+    /// <summary>
     /// Why this attempt failed, in our words. Deliberately not the raw provider payload:
     /// Stripe error messages are written for developers and sometimes echo back request
     /// contents, which is not something to store unexamined on a customer-linked row.
@@ -114,56 +121,113 @@ public class CheckoutAttempt : Entity
     /// <summary>Marks the attempt expired, from Stripe's checkout.session.expired event.</summary>
     public void MarkExpired() => Status = CheckoutAttemptStatus.Expired;
 
-    // TODO(nisar): implement MarkSessionCreated (the body; the signature is below).
-    //
-    // Record that Stripe returned a Checkout Session: store the id, stamp
-    // SessionCreatedAt, and move Status to SessionCreated.
-    //
-    // Hint: the assignments are the easy part. The decisions are the guards.
-    //
-    // 1. Which statuses may this be called from? Pending is obviously fine. What about
-    //    being called twice with the SAME session id — is that an error, or the expected
-    //    shape of a retry that succeeded on the second attempt after the first response
-    //    was lost? (Think about what the caller in step 4 will actually do.)
-    //
-    // 2. Being called twice with DIFFERENT session ids is a different thing entirely: it
-    //    means two sessions exist at Stripe for one attempt, so our idempotency key did
-    //    not do its job. Silently overwriting loses the first session id, and that id is
-    //    the only handle we have on a live session that can still take money. Decide
-    //    whether that is a throw, and if so, what the message needs to contain to be
-    //    useful at 3am.
-    //
-    // 3. Should this be callable on a terminal attempt — a session arriving for something
-    //    already marked Failed? That is the "slow 500" case: we gave up, Stripe had
-    //    actually succeeded. IsTerminal is there for you.
-    //
-    // (CheckoutAttemptTests covers these; the tests are marked Skip until this works.)
+    /// <summary>
+    /// Records that Stripe returned a Checkout Session for this attempt.
+    /// </summary>
+    /// <remarks>
+    /// The assignments are trivial. The guards are the method, and the order they are
+    /// checked in is itself a decision — so, in order:
+    ///
+    /// 1. The SAME session id arriving twice is not an error, it is the expected shape of
+    ///    a successful retry. When our first request to Stripe times out, the retry
+    ///    carries the same idempotency key, so Stripe replays the original response and we
+    ///    are handed the same session id a second time. Throwing here would mean the retry
+    ///    path fails precisely when it worked. It is a no-op in every status, including
+    ///    terminal ones, because repeating a fact that is already recorded cannot be wrong.
+    ///
+    /// 2. A DIFFERENT session id is checked next, and before the terminal check, because
+    ///    it is the more alarming of the two failures: two live sessions exist at Stripe
+    ///    for one attempt, either of which can still charge a card, and the idempotency key
+    ///    that was supposed to prevent that did not. Overwriting would discard the only
+    ///    handle we have on the first one. Both ids go in the message because the whole
+    ///    point of the exception is to let somebody go and look at both sessions.
+    ///
+    /// 3. A session arriving for a TERMINAL attempt is the "slow 500" case: our call
+    ///    appeared to fail, we marked it Failed, and Stripe had actually succeeded all
+    ///    along. Refusing it keeps the two facts in conflict and visible rather than
+    ///    quietly reopening something a human has already acted on.
+    /// </remarks>
     public void MarkSessionCreated(string sessionId, DateTimeOffset now)
-        => throw new NotImplementedException("TODO(nisar): see the hint above.");
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
 
-    // TODO(nisar): implement Fail (the body; the signature is below).
-    //
-    // Move the attempt to Failed and record why.
-    //
-    // Hint: two things that look like nitpicks and are not.
-    //
-    // First, FailureReason is a bounded column (500 characters, see the EF configuration).
-    // Provider exception messages are not bounded, and a stack trace or a serialised error
-    // body will exceed it. An unbounded string going into a bounded column throws at
-    // SaveChanges — and the save that throws is the one recording that something already
-    // went wrong, so you lose the evidence at the exact moment you need it. Truncate here,
-    // in the domain, where the rule lives. (WebhookEvent.LastError does the same thing;
-    // look at how it handles the length.)
-    //
-    // Second: should failing an already-Completed attempt be allowed? Consider the
-    // ordering you cannot control — a webhook saying "completed" can arrive while our own
-    // HTTP call is still timing out, so Completed-then-Fail is a real sequence, not a bug
-    // in the caller. Whichever way you decide, the question to answer in a comment is
-    // "which state do we want to be looking at during the refund conversation".
-    //
-    // (CheckoutAttemptTests covers truncation and the terminal-state rules.)
+        if (string.Equals(StripeCheckoutSessionId, sessionId, StringComparison.Ordinal))
+        {
+            // Deliberately does NOT move SessionCreatedAt. The first call is when the
+            // session actually came into existence at Stripe; a retry is just us finding
+            // out about it again, and overwriting the timestamp would quietly extend the
+            // window IsAbandonedAt measures.
+            return;
+        }
+
+        if (StripeCheckoutSessionId is { } existing)
+        {
+            throw new InvalidOperationException(
+                $"Checkout attempt {Id} already has Stripe session '{existing}' and was " +
+                $"handed a different one, '{sessionId}'. Two sessions exist for one " +
+                "attempt, so the idempotency key did not hold. Both may still be payable " +
+                "— inspect them at Stripe before expiring either.");
+        }
+
+        if (IsTerminal)
+        {
+            throw new InvalidOperationException(
+                $"Checkout attempt {Id} is already {Status} and cannot accept Stripe " +
+                $"session '{sessionId}'. This usually means our request appeared to fail " +
+                "and in fact succeeded; the session is live and unrecorded.");
+        }
+
+        StripeCheckoutSessionId = sessionId;
+        SessionCreatedAt = now;
+        Status = CheckoutAttemptStatus.SessionCreated;
+    }
+
+    /// <summary>
+    /// Records that this attempt failed, and why.
+    /// </summary>
+    /// <remarks>
+    /// Two decisions worth stating, because both look like nitpicks and are not.
+    ///
+    /// The reason is truncated rather than allowed to overflow. FailureReason is a bounded
+    /// column, and provider error text is not bounded. An over-long string throws at
+    /// SaveChanges — and the save that throws is the one recording that something has
+    /// already gone wrong, so the failure to store the evidence happens at the exact moment
+    /// the evidence matters. Truncating in the domain keeps that rule next to the rule it
+    /// protects, instead of in whichever caller remembers.
+    ///
+    /// A COMPLETED attempt is not moved to Failed. This ordering is not hypothetical: the
+    /// webhook saying the session completed can arrive while our own HTTP call is still
+    /// timing out, so Completed-then-Fail is a real sequence rather than a caller bug. The
+    /// state we want to be looking at during a refund conversation is the one that says the
+    /// customer paid — "Failed" on a row where money moved would send support down entirely
+    /// the wrong path. The reason is still recorded, so the row reads as "this completed,
+    /// and here is the error our own call hit", which is exactly the truth.
+    ///
+    /// For the same reason an existing reason is never overwritten: the first failure is
+    /// the cause and everything after it is a consequence.
+    /// </remarks>
     public void Fail(string reason, DateTimeOffset now)
-        => throw new NotImplementedException("TODO(nisar): see the hint above.");
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+
+        // ??= throughout: first reason wins.
+        FailureReason ??= Truncate(reason);
+
+        if (IsTerminal)
+        {
+            return;
+        }
+
+        Status = CheckoutAttemptStatus.Failed;
+        FailedAt = now;
+    }
+
+    // Our own failure messages are short because we write them; the long things are
+    // provider payloads and stack traces, which this column deliberately does not store
+    // (see FailureReason). 500 characters is therefore generous for the intended content
+    // and a backstop for the rest. The cut is silent, matching WebhookEvent.LastError.
+    private static string Truncate(string value) =>
+        value.Length <= 500 ? value : value[..500];
 
     // TODO(nisar): implement IsAbandonedAt (the body; the signature is below).
     //

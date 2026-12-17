@@ -78,7 +78,7 @@ public class CheckoutAttemptTests
 
     // ===== TODO(nisar): MarkSessionCreated =====
 
-    [Fact(Skip = "TODO(nisar): implement CheckoutAttempt.MarkSessionCreated.")]
+    [Fact]
     public void Recording_the_session_moves_the_attempt_forward()
     {
         var attempt = NewAttempt();
@@ -94,7 +94,7 @@ public class CheckoutAttemptTests
         Assert.False(attempt.IsTerminal);
     }
 
-    [Fact(Skip = "TODO(nisar): implement CheckoutAttempt.MarkSessionCreated.")]
+    [Fact]
     public void Recording_the_same_session_twice_is_not_an_error()
     {
         // A retry whose first response was lost presents the same session id again,
@@ -112,7 +112,7 @@ public class CheckoutAttemptTests
         Assert.Equal(Now, attempt.SessionCreatedAt);
     }
 
-    [Fact(Skip = "TODO(nisar): implement CheckoutAttempt.MarkSessionCreated.")]
+    [Fact]
     public void A_second_different_session_id_is_refused()
     {
         // Two live sessions for one attempt means the idempotency key failed. Overwriting
@@ -128,7 +128,7 @@ public class CheckoutAttemptTests
         Assert.Contains("cs_test_second", error.Message, StringComparison.Ordinal);
     }
 
-    [Fact(Skip = "TODO(nisar): implement CheckoutAttempt.MarkSessionCreated.")]
+    [Fact]
     public void A_session_cannot_be_recorded_on_a_terminal_attempt()
     {
         var attempt = NewAttempt();
@@ -140,7 +140,7 @@ public class CheckoutAttemptTests
 
     // ===== TODO(nisar): Fail =====
 
-    [Fact(Skip = "TODO(nisar): implement CheckoutAttempt.Fail.")]
+    [Fact]
     public void Failing_an_attempt_records_the_reason()
     {
         var attempt = NewAttempt();
@@ -152,7 +152,7 @@ public class CheckoutAttemptTests
         Assert.True(attempt.IsTerminal);
     }
 
-    [Fact(Skip = "TODO(nisar): implement CheckoutAttempt.Fail.")]
+    [Fact]
     public void A_failure_reason_longer_than_the_column_is_truncated_not_thrown()
     {
         // The save that records a failure must not itself fail. Losing the evidence at
@@ -167,7 +167,7 @@ public class CheckoutAttemptTests
             $"FailureReason must fit the 500-character column, was {attempt.FailureReason.Length}.");
     }
 
-    [Fact(Skip = "TODO(nisar): implement CheckoutAttempt.Fail.")]
+    [Fact]
     public void Failing_requires_an_actual_reason()
     {
         // "Failed" with no reason is a row that tells you something broke and nothing
@@ -175,6 +175,51 @@ public class CheckoutAttemptTests
         var attempt = NewAttempt();
 
         Assert.ThrowsAny<ArgumentException>(() => attempt.Fail("   ", Now));
+    }
+
+    [Fact]
+    public void Failing_a_completed_attempt_leaves_it_completed_but_records_the_reason()
+    {
+        // The sequence this guards: the webhook saying "completed" lands while our own
+        // HTTP call is still timing out. During a refund conversation the state you need
+        // to see is the one where money moved.
+        var attempt = NewAttempt();
+        attempt.MarkCompleted(Now);
+
+        attempt.Fail("Our request to Stripe timed out after 30s.", Now.AddSeconds(30));
+
+        Assert.Equal(CheckoutAttemptStatus.Completed, attempt.Status);
+        Assert.Equal("Our request to Stripe timed out after 30s.", attempt.FailureReason);
+        Assert.Null(attempt.FailedAt);
+    }
+
+    [Fact]
+    public void The_first_failure_reason_wins()
+    {
+        // The first failure is the cause; everything after it is a consequence, and a
+        // consequence overwriting the cause is how a root cause gets lost.
+        var attempt = NewAttempt();
+
+        attempt.Fail("Connection refused.", Now);
+        attempt.Fail("Retry also failed.", Now.AddSeconds(5));
+
+        Assert.Equal("Connection refused.", attempt.FailureReason);
+        Assert.Equal(Now, attempt.FailedAt);
+    }
+
+    [Fact]
+    public void A_replayed_session_id_is_accepted_even_on_a_failed_attempt()
+    {
+        // The slow-500 recovery: we gave up, then the retry's response finally arrives
+        // carrying the id we had already recorded. Repeating a recorded fact is not wrong.
+        var attempt = NewAttempt();
+        attempt.MarkSessionCreated("cs_test_abc", Now);
+        attempt.Fail("Timed out waiting for Stripe.", Now.AddSeconds(30));
+
+        attempt.MarkSessionCreated("cs_test_abc", Now.AddSeconds(31));
+
+        Assert.Equal(CheckoutAttemptStatus.Failed, attempt.Status);
+        Assert.Equal(Now, attempt.SessionCreatedAt);
     }
 
     // ===== TODO(nisar): IsAbandonedAt =====
@@ -191,7 +236,7 @@ public class CheckoutAttemptTests
         Assert.True(attempt.IsAbandonedAt(Now.AddMinutes(10), pendingWindow, sessionWindow));
     }
 
-    [Fact(Skip = "TODO(nisar): implement CheckoutAttempt.IsAbandonedAt and MarkSessionCreated.")]
+    [Fact(Skip = "TODO(nisar): implement CheckoutAttempt.IsAbandonedAt.")]
     public void A_session_is_measured_from_when_it_was_created_not_when_the_row_was()
     {
         // The distinction that matters: the customer is sitting on Stripe's form, and the
