@@ -41,11 +41,29 @@
             </ul>
         </div>
         <div class="card-footer bg-transparent border-0">
-            @* Inert until Phase 2 wires up Checkout. Disabled rather than hidden so the
-               page honestly shows what is not built yet. *@
-            <button class="btn btn-outline-secondary w-100" disabled>
-                Available in Phase 2
-            </button>
+            @if (Model.Interval == BillingInterval.None)
+            {
+                @* Free is a real plan that cannot be checked out: no payment method, no
+                   subscription. The endpoint returns 400 for it, so the UI must not offer
+                   it — the two have to agree or one of them is lying. *@
+                <button class="btn btn-outline-secondary w-100" disabled>
+                    No signup needed
+                </button>
+            }
+            else
+            {
+                @* The ONLY thing sent is the plan key. No price, no amount, no customer.
+                   Compare with the disabled button this replaced: the attack surface of
+                   this form is one opaque string. *@
+                @* Built as one expression rather than two interpolations either side of a
+                   literal hyphen: the key format is "<tier>-<interval>", all lowercase,
+                   and getting it subtly wrong here produces a 400 that looks like a server
+                   bug. CheckoutButtonMarkupTests asserts the rendered value resolves. *@
+                <button class="btn btn-primary w-100 js-checkout"
+                        data-plan-key="@($"{Model.Key}-{Model.Interval}".ToLowerInvariant())">
+                    Subscribe
+                </button>
+            }
         </div>
     </div>
 </div>

@@ -14,9 +14,10 @@
         up in an admin timeline.
     </p>
     <p class="text-muted">
-        <strong>Phase 1 of 6 complete.</strong> The domain model and schema exist. Nothing
-        is wired to Stripe yet &mdash; the buttons below are inert until Phase 2 adds
-        Checkout.
+        <strong>Phase 2 of 6 complete.</strong> The buttons below create a real Stripe
+        Checkout Session in test mode. Paying will not yet change anything on your account:
+        a subscription becomes real when Stripe tells our server the payment cleared, and
+        the webhook handler that listens for that arrives in Phase 3.
     </p>
 </div>
 

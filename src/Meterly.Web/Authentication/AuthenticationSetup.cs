@@ -87,8 +87,33 @@ public static class AuthenticationSetup
         return services;
     }
 
-    private static bool WantsApiResponse(HttpRequest request) =>
-        request.Path.StartsWithSegments("/billing")
-        || request.Headers.Accept.Any(v =>
-            v is not null && v.Contains("application/json", StringComparison.OrdinalIgnoreCase));
+    /// <summary>
+    /// Whether this caller wants a status code rather than a redirect to the login page.
+    /// </summary>
+    /// <remarks>
+    /// This used to be "the path starts with /billing, or the caller asked for JSON", and
+    /// that was fine until /billing acquired PAGES. The success and cancel pages Stripe
+    /// redirects to live under /billing, so a customer whose cookie expired while they
+    /// were paying would come back to a bare 401 instead of being asked to sign in again —
+    /// which is both baffling and happens at the worst possible moment.
+    ///
+    /// The rule is now about the caller, not the URL: a browser performing a top-level
+    /// navigation sends Accept: text/html,... and wants a redirect. Everything else —
+    /// fetch() (Accept: */*), XHR, curl, a client that explicitly asked for JSON — gets a
+    /// status code. Keying on what the caller said it can render is both more accurate and
+    /// immune to someone adding another page under an API prefix later.
+    /// </remarks>
+    private static bool WantsApiResponse(HttpRequest request)
+    {
+        if (request.Headers.Accept.Any(v =>
+            v is not null && v.Contains("application/json", StringComparison.OrdinalIgnoreCase)))
+        {
+            return true;
+        }
+
+        var acceptsHtml = request.Headers.Accept.Any(v =>
+            v is not null && v.Contains("text/html", StringComparison.OrdinalIgnoreCase));
+
+        return !acceptsHtml;
+    }
 }

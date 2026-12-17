@@ -1,0 +1,52 @@
+@page "/billing/success"
+@model Meterly.Web.Pages.Billing.SuccessModel
+@using Meterly.Core.Checkout
+@{
+    ViewData["Title"] = "Payment submitted";
+}
+
+<div class="checkout-outcome">
+    @if (Model.AttemptNotFound)
+    {
+        <h1>We could not find that checkout</h1>
+        <p class="lead">
+            This link does not match a checkout on your account. If you have just paid,
+            nothing is lost &mdash; your subscription is confirmed by Stripe directly, not
+            by this page.
+        </p>
+        <p><a href="/">Back to pricing</a></p>
+    }
+    else
+    {
+        <h1>Thanks &mdash; we&rsquo;re confirming your payment</h1>
+
+        <p class="lead">
+            Stripe has accepted your payment details for
+            <strong>@Model.Attempt!.PlanKey</strong>. We are waiting for Stripe to confirm
+            the payment itself, which is normally a few seconds.
+        </p>
+
+        @* The status shown is read from our database, and our database is only written by
+           the webhook handler. So this is not a reassuring placeholder: it is literally
+           what we know. Until Phase 3 ships, it stays at SessionCreated. *@
+        <p>
+            Status on our side: <code>@Model.Attempt.Status</code>
+        </p>
+
+        @if (Model.Attempt.Status != CheckoutAttemptStatus.Completed)
+        {
+            <p class="text-muted">
+                Nothing has been unlocked yet, and that is deliberate. This page is a
+                redirect your browser followed &mdash; anyone can open it. Access is
+                granted when Stripe tells our server the payment cleared, which happens
+                whether or not you are looking at this page.
+            </p>
+        }
+
+        <p class="text-muted">
+            Reference: <code>@Model.Attempt.Id</code>
+        </p>
+
+        <p><a href="/">Back to pricing</a></p>
+    }
+</div>

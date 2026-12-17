@@ -216,4 +216,58 @@ public class RealCookieSignInTests
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
+
+    [Fact]
+    public async Task A_signed_out_customer_returning_from_stripe_is_redirected_to_sign_in()
+    {
+        // The defect step 6 exposed, and it can only be tested HERE. The other endpoint
+        // factory replaces the cookie handler with a stub, so OnRedirectToLogin never runs
+        // and a test written against it would pass without exercising the rule at all.
+        //
+        // The old rule was "any path under /billing gets a 401", which was fine until
+        // /billing had pages in it: a customer whose cookie expired while they were paying
+        // would come back from Stripe to a bare 401 at the worst possible moment. A
+        // browser navigation must get the login page instead.
+        using var factory = new RealAuthFactory();
+
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost"),
+            HandleCookies = true,
+            AllowAutoRedirect = false,
+        });
+
+        client.DefaultRequestHeaders.Accept.Add(
+            new System.Net.Http.Headers.MediaTypeWithQualityHeaderValue("text/html"));
+
+        var page = await client.GetAsync($"/billing/success?attempt={Guid.CreateVersion7()}", Ct);
+
+        Assert.Equal(HttpStatusCode.Found, page.StatusCode);
+        Assert.Contains(
+            "/Account/SignIn",
+            page.Headers.Location?.OriginalString ?? string.Empty,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task An_api_caller_gets_401_rather_than_a_redirect()
+    {
+        // The other half of the same rule: fetch() sends Accept: */*, not text/html, and
+        // must not be handed a login form to parse as JSON.
+        using var factory = new RealAuthFactory();
+
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost"),
+            HandleCookies = true,
+            AllowAutoRedirect = false,
+        });
+
+        var response = await client.PostAsync(
+            "/billing/checkout",
+            new StringContent("""{"planKey":"pro-monthly"}""", System.Text.Encoding.UTF8, "application/json"),
+            Ct);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
 }

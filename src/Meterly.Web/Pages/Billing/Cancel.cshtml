@@ -1,0 +1,29 @@
+@page "/billing/cancel"
+@model Meterly.Web.Pages.Billing.CancelModel
+@{
+    ViewData["Title"] = "Checkout cancelled";
+}
+
+<div class="checkout-outcome">
+    <h1>No payment was taken</h1>
+
+    <p class="lead">
+        You backed out before confirming, so nothing was charged and nothing changed on
+        your account. You can pick a plan again whenever you like.
+    </p>
+
+    @if (Model.Attempt is not null)
+    {
+        <p class="text-muted">
+            Reference: <code>@Model.Attempt.Id</code> (@Model.Attempt.PlanKey)
+        </p>
+    }
+
+    <p class="text-muted">
+        We have not marked this attempt as abandoned. Coming back here only tells us your
+        browser returned &mdash; the payment page may still be open in another tab. Stripe
+        expires an unused session after 24 hours and tells us when it does.
+    </p>
+
+    <p><a href="/">Back to pricing</a></p>
+</div>

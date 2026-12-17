@@ -43,7 +43,7 @@ finished or not — a public repository that is visibly growing is part of the p
 | Phase | | |
 |---|---|---|
 | 1 | **Domain and data model** | ✅ done |
-| 2 | Checkout and subscription lifecycle | — |
+| 2 | **Checkout:** plan resolution, attempt log, idempotency, failure paths | ✅ done |
 | 3 | Webhooks: signatures, inbox, exactly-once, ordering, dead-lettering | — |
 | 4 | Failure paths: 3DS, dunning, test clocks, refunds | — |
 | 5 | Metered usage and nightly reconciliation | — |
@@ -66,6 +66,7 @@ tests/
   Meterly.Tests            unit, architecture and (Phase 6) integration tests
 docs/
   domain-model.md          Phase 1 — the model, and why it is shaped this way
+  checkout.md              Phase 2 — plan resolution, the attempt log, idempotency
 ```
 
 The boundary between `Core` and `Billing` is enforced by a test, not a convention:
@@ -114,7 +115,7 @@ dotnet dev-certs https --trust
 dotnet test
 ```
 
-> 165 tests pass. 20 are **skipped on purpose** — they are the specification for the
+> 174 tests pass. 20 are **skipped on purpose** — they are the specification for the
 > `// TODO(nisar)` exercises described below.
 
 ### Stripe keys (from Phase 2)
@@ -160,6 +161,8 @@ compile and only one is right. The skipped tests are the specification.
   step-by-step guide to diagnosing a SQL Server connection failure
 - [docs/domain-model.md](docs/domain-model.md) — the model, the `Core` boundary, why the
   webhook table is an inbox, and why reconciliation never self-heals
+- [docs/checkout.md](docs/checkout.md) — why the attempt row is written before Stripe is
+  called, why the idempotency key is per attempt, and why the success page grants nothing
 
 Coming in later phases: `docs/webhooks.md`, `docs/idempotency.md`, `docs/testing.md`,
 `docs/what-breaks-in-production.md`.
