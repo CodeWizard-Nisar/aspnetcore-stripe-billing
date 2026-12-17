@@ -76,7 +76,37 @@ public sealed class StripeCheckoutSessionGateway(
 
         var service = new SessionService(client);
 
-        var session = await service.CreateAsync(options, requestOptions, cancellationToken);
+        Session session;
+
+        try
+        {
+            session = await service.CreateAsync(options, requestOptions, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // The caller gave up, usually because the customer closed the tab. Not a
+            // payment failure and not ours to classify: let it propagate so the endpoint
+            // can tell it apart from Stripe refusing us. Filtered on the token so a
+            // TaskCanceledException caused by an HTTP timeout still reaches the classifier
+            // below, where it is correctly transient.
+            throw;
+        }
+        catch (Exception exception)
+        {
+            // Translated here, at the boundary, so no Stripe type reaches the web layer.
+            // The original exception is kept as InnerException: the row gets the short
+            // diagnosis, the logs get everything.
+            var failure = StripeFailureClassifier.Classify(exception);
+
+            logger.LogError(
+                exception,
+                "Creating a Checkout Session for attempt {AttemptId} failed ({Kind}): {Reason}",
+                request.AttemptId,
+                failure.Kind,
+                failure.Reason);
+
+            throw failure;
+        }
 
         // Logged at Information with both ids, because this is the line that ties our row
         // to Stripe's object. During an incident it is the first thing anyone greps for.

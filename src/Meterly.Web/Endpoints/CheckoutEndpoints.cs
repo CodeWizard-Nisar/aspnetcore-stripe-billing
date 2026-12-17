@@ -207,10 +207,19 @@ public static class CheckoutEndpoints
             // is the only reason a retry can present the same one.
             IdempotencyKey: attempt.IdempotencyKey);
 
-        var session = await gateway.CreateAsync(sessionRequest, cancellationToken);
+        CheckoutSessionResult session;
 
-        // Record the outcome against the intent. Step 5 wraps the call above in failure
-        // handling; this line is the success half of the same bookkeeping.
+        try
+        {
+            session = await gateway.CreateAsync(sessionRequest, cancellationToken);
+        }
+        catch (CheckoutGatewayException failure)
+        {
+            return await RecordFailureAsync(failure, attempt, db, timeProvider, httpRequest, logger);
+        }
+
+        // Record the outcome against the intent. The success half of the bookkeeping whose
+        // failure half is RecordFailureAsync.
         attempt.MarkSessionCreated(session.SessionId, timeProvider.GetUtcNow());
 
         await db.SaveChangesAsync(cancellationToken);
@@ -223,6 +232,101 @@ public static class CheckoutEndpoints
             Status: "session_created",
             AttemptId: attempt.Id,
             RedirectUrl: session.RedirectUrl));
+    }
+
+    /// <summary>
+    /// Marks the attempt failed and turns the failure into the right HTTP response.
+    /// </summary>
+    /// <remarks>
+    /// THE STATUS CODES, and why they differ:
+    ///
+    ///   503 for a transient failure, with Retry-After. 503 is the one status that means
+    ///   "this will probably work later", which is exactly the customer's situation and
+    ///   exactly what the message tells them.
+    ///
+    ///   500 for a permanent one. Retrying will not help, so promising it would be a lie,
+    ///   and the customer is owed a different message. A 500 is also what wakes somebody
+    ///   up, which is correct: a malformed request or a revoked key is our bug.
+    ///
+    /// Note what is NOT returned in either case: a 4xx. The customer's input was validated
+    /// against the catalogue before any of this, so by definition they did nothing wrong,
+    /// and blaming them would send whoever debugs it into the browser instead of the logs.
+    ///
+    /// WHY A TRANSIENT FAILURE STILL MARKS THE ATTEMPT FAILED, even though we cannot know
+    /// whether Stripe created the session: because the customer is leaving, and this
+    /// attempt is over whatever happened at Stripe's end. The row is not a claim that no
+    /// session exists — it is a claim that WE never saw one. That is why the distinction
+    /// matters: a Failed attempt with a null session id and a stored idempotency key is
+    /// precisely the input Phase 5's reconciliation needs to ask Stripe "did a session with
+    /// this key ever exist?". If one did, it goes unused and Stripe expires it after 24
+    /// hours. Marking the row Completed-unknown, or leaving it Pending forever, would both
+    /// destroy that signal.
+    /// </remarks>
+    private static async Task<IResult> RecordFailureAsync(
+        CheckoutGatewayException failure,
+        CheckoutAttempt attempt,
+        MeterlyDbContext db,
+        TimeProvider timeProvider,
+        HttpRequest httpRequest,
+        ILogger logger)
+    {
+        attempt.Fail(failure.Reason, timeProvider.GetUtcNow());
+
+        try
+        {
+            // CancellationToken.None, deliberately. If the customer's connection has
+            // already gone, the ambient token is cancelled — and passing it here would
+            // abandon the write that records why. The one save that must not be cancelled
+            // is the one explaining a failure.
+            await db.SaveChangesAsync(CancellationToken.None);
+        }
+        catch (Exception saveFailure)
+        {
+            // Swallowed, and this is the one place in this endpoint where that is right.
+            // The customer is already getting an error; replacing a 503 that tells them to
+            // try again with an unhandled database exception helps nobody. The log line is
+            // the record, and it is at Critical because an attempt row stuck at Pending is
+            // invisible to the reconciliation sweep that looks for exactly this.
+            logger.LogCritical(
+                saveFailure,
+                "Could not record the failure of checkout attempt {AttemptId}. The row is " +
+                "still Pending and will not reflect that Stripe failed.",
+                attempt.Id);
+        }
+
+        if (failure.IsTransient)
+        {
+            // Advisory, and short: the SDK has already spent two retries, so Stripe has
+            // been struggling for a few seconds, not minutes.
+            httpRequest.HttpContext.Response.Headers.RetryAfter = "10";
+
+            logger.LogWarning(
+                failure,
+                "Checkout attempt {AttemptId} failed transiently: {Reason}",
+                attempt.Id,
+                failure.Reason);
+
+            return TypedResults.Problem(
+                title: "Payments are busy, please try again",
+                detail: "We could not reach our payment provider just now. Please try again in a few seconds.",
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+
+        // Error, with the attempt id, and no retry. The id is the whole point of the log
+        // line: it is what joins this message to the row, the customer and the plan.
+        logger.LogError(
+            failure,
+            "Checkout attempt {AttemptId} failed permanently: {Reason}. Not retrying — " +
+            "Stripe rejected the request and will reject it identically.",
+            attempt.Id,
+            failure.Reason);
+
+        return TypedResults.Problem(
+            title: "Checkout could not be started",
+            detail:
+                "Something is wrong on our side and retrying will not help. Our team has " +
+                $"been notified. Reference: {attempt.Id}.",
+            statusCode: StatusCodes.Status500InternalServerError);
     }
 
     /// <summary>
