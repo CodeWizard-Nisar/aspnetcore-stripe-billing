@@ -114,7 +114,7 @@ dotnet dev-certs https --trust
 dotnet test
 ```
 
-> 60 tests pass. 17 are **skipped on purpose** — they are the specification for the
+> 126 tests pass. 27 are **skipped on purpose** — they are the specification for the
 > `// TODO(nisar)` exercises described below.
 
 ### Stripe keys (from Phase 2)
@@ -142,7 +142,7 @@ ln -s ../../scripts/check-no-live-keys.sh .git/hooks/pre-commit
 
 ## Learning exercises
 
-This project is built to be learned from, so four pieces are deliberately left
+This project is built to be learned from, so several pieces are deliberately left
 unimplemented, marked `// TODO(nisar)` with a hint. Each is a place where two answers
 compile and only one is right. The skipped tests are the specification.
 
@@ -152,6 +152,9 @@ compile and only one is right. The skipped tests are the specification.
 | `QuotaCalculator.Calculate` | Plan allowance or credits first? And where does overage round? |
 | `CreditPack.Consume` | Why is time a parameter? What does an expired pack do? |
 | `Subscription.ShouldApply` | The equal-timestamp case in the out-of-order guard |
+| `CheckoutAttempt.MarkSessionCreated` | Is the same session id twice an error, or a successful retry? |
+| `CheckoutAttempt.Fail` | Truncating a reason vs. losing the record of the failure |
+| `CheckoutAttempt.IsAbandonedAt` | Which timestamp the clock runs from, and why it differs per status |
 
 ## Reading
 

@@ -1,5 +1,6 @@
 using Meterly.Core.Billing;
 using Meterly.Core.Catalog;
+using Meterly.Core.Checkout;
 using Meterly.Core.Customers;
 using Meterly.Core.Integration;
 using Meterly.Core.Subscriptions;
@@ -22,6 +23,12 @@ public class MeterlyDbContext(DbContextOptions<MeterlyDbContext> options) : DbCo
     public DbSet<Customer> Customers => Set<Customer>();
 
     public DbSet<Plan> Plans => Set<Plan>();
+
+    /// <summary>
+    /// Intent log for checkout. Written before Stripe is called; see
+    /// <see cref="CheckoutAttempt"/> for why that ordering is the whole point.
+    /// </summary>
+    public DbSet<CheckoutAttempt> CheckoutAttempts => Set<CheckoutAttempt>();
 
     public DbSet<Subscription> Subscriptions => Set<Subscription>();
 

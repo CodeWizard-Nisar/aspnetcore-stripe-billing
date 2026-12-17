@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Meterly.Billing.Catalog;
+using Meterly.Core.Checkout;
 using Meterly.Infrastructure.Persistence;
 using Meterly.Web.Authentication;
 using Microsoft.AspNetCore.Mvc;
@@ -25,19 +26,25 @@ public sealed record CheckoutRequest(string? PlanKey);
 
 /// <summary>What the server tells the browser once a plan key has resolved.</summary>
 /// <remarks>
-/// Step 2 returns the resolved plan only. Steps 3 and 4 add the CheckoutAttempt row and
-/// the real Stripe Checkout Session, at which point this gains a redirect URL.
+/// Step 4 adds the real Stripe Checkout Session, at which point this gains a redirect URL.
 ///
 /// Note that the price id is NOT returned. The browser has no use for it, and echoing
 /// server-side identifiers back to a client that did not need them is how they end up in
 /// a bug report, a screenshot or a support ticket.
+///
+/// The attempt id IS returned. WHY that is a different decision: it is ours, it is
+/// meaningless to anyone who does not already own the row, and it is the reference a
+/// customer can quote in a support ticket — "checkout 01a2838d failed" is a question we
+/// can answer in one query. A support channel where customers can only say "it did not
+/// work" is a support channel that cannot be debugged.
 /// </remarks>
 public sealed record CheckoutResponse(
     string PlanKey,
     string PlanName,
     long IncludedCalls,
     int TrialDays,
-    string Status);
+    string Status,
+    Guid AttemptId);
 
 public static class CheckoutEndpoints
 {
@@ -126,15 +133,49 @@ public static class CheckoutEndpoints
             customer.Id,
             plan.PlanKeyText);
 
-        // Steps 3 and 4 insert a CheckoutAttempt row and create the Stripe Checkout
-        // Session here. Until then the endpoint proves only the parts that matter most:
-        // identity came from the cookie, and the price came from the server.
+        // ===== 3. Write down what we are about to do, BEFORE doing it. =====
+        //
+        // Note the ordering, because it is the entire point of this step: the row is
+        // committed before any call to Stripe. If the process dies between this SaveChanges
+        // and Stripe's response, we are left with a Pending attempt and no session id —
+        // which is a question we can answer later. Doing it the other way round leaves us
+        // with a Checkout Session at Stripe that we have no record of, which is not.
+        //
+        // The price id is copied onto the row rather than referenced, so that a webhook
+        // arriving days from now can be matched against what we actually sent, not against
+        // whatever the configuration happens to say at that point.
+        var attempt = new CheckoutAttempt(customer, plan.PlanKeyText, plan.PriceId);
+
+        db.CheckoutAttempts.Add(attempt);
+
+        // WHY the save is not wrapped in a try/catch here: a failure to write this row is a
+        // database problem, not a billing problem, and the correct response to it is the
+        // 500 that the framework already produces. Catching it would mean either
+        // proceeding to Stripe without the record — defeating the entire purpose — or
+        // reporting a billing-shaped error for a database outage. Step 5 adds handling for
+        // Stripe failures, which are a genuinely different class of problem: there, the row
+        // exists and has somewhere to record what went wrong.
+        await db.SaveChangesAsync(cancellationToken);
+
+        // Logged AFTER the commit, with the attempt id, so the log line is only ever
+        // written for a row that actually exists. A log line referring to an id that was
+        // rolled back is worse than no log line, because it sends you looking for a row
+        // that was never there.
+        logger.LogInformation(
+            "Checkout attempt {AttemptId} created for customer {CustomerId}, plan {PlanKey}.",
+            attempt.Id,
+            customer.Id,
+            plan.PlanKeyText);
+
+        // Step 4 calls Stripe here, using attempt.IdempotencyKey, and records the result
+        // with attempt.MarkSessionCreated or attempt.Fail.
         return TypedResults.Ok(new CheckoutResponse(
             plan.PlanKeyText,
             plan.Definition.Name,
             plan.Definition.IncludedCalls,
             plan.Definition.TrialDays,
-            Status: "resolved"));
+            Status: "attempt_recorded",
+            AttemptId: attempt.Id));
     }
 
     /// <summary>
