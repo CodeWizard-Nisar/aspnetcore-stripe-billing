@@ -114,7 +114,7 @@ dotnet dev-certs https --trust
 dotnet test
 ```
 
-> 136 tests pass. 20 are **skipped on purpose** — they are the specification for the
+> 142 tests pass. 20 are **skipped on purpose** — they are the specification for the
 > `// TODO(nisar)` exercises described below.
 
 ### Stripe keys (from Phase 2)

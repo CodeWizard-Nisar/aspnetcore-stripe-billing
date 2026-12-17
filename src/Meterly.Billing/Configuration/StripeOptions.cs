@@ -109,4 +109,16 @@ public sealed class StripeOptions
     public bool IsTestMode =>
         SecretKey.StartsWith("sk_test_", StringComparison.Ordinal)
         || SecretKey.StartsWith("rk_test_", StringComparison.Ordinal);
+
+    /// <summary>
+    /// Whether this deployment has a secret key at all.
+    /// </summary>
+    /// <remarks>
+    /// Deliberately only checks for presence, not validity: <see cref="Validate"/> judges
+    /// the key, and the two questions have different answers. "No key" is a reference
+    /// project someone has just cloned, and the right response is a 503 that explains
+    /// itself. "A live key" is a mistake that must stop the process. Collapsing them into
+    /// one check means either the clone will not run or the mistake gets a 503.
+    /// </remarks>
+    public bool IsConfigured => !string.IsNullOrWhiteSpace(SecretKey);
 }

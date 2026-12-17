@@ -34,7 +34,7 @@ public class CheckoutAttemptPersistenceTests
     }
 
     [Fact]
-    public async Task A_successful_checkout_writes_exactly_one_pending_attempt()
+    public async Task A_successful_checkout_records_the_session_on_the_attempt()
     {
         using var factory = new MeterlyWebFactory();
         using var client = await factory.CreateSignedInClientAsync();
@@ -46,11 +46,133 @@ public class CheckoutAttemptPersistenceTests
 
         var attempt = Assert.Single(await AttemptsAsync(factory));
 
-        // Pending, not SessionCreated: nothing has been sent to Stripe yet. A row that
-        // claims otherwise before the call is a lie that reconciliation would act on.
-        Assert.Equal(CheckoutAttemptStatus.Pending, attempt.Status);
-        Assert.Null(attempt.StripeCheckoutSessionId);
+        Assert.Equal(CheckoutAttemptStatus.SessionCreated, attempt.Status);
+        Assert.Equal(factory.Gateway.LastRequest!.IdempotencyKey, attempt.IdempotencyKey);
+        Assert.NotNull(attempt.StripeCheckoutSessionId);
+        Assert.NotNull(attempt.SessionCreatedAt);
         Assert.Equal("pro-monthly", attempt.PlanKey);
+    }
+
+    [Fact]
+    public async Task The_attempt_is_committed_as_pending_BEFORE_stripe_is_called()
+    {
+        // The test this whole step exists for. "The row is there afterwards" cannot tell a
+        // row written before the call from one written after it, and that distinction is
+        // the entire design: only a row that was already committed survives the process
+        // dying mid-call. So go and look at the database at the one instant where the two
+        // designs differ — while the call is in flight.
+        using var factory = new MeterlyWebFactory();
+
+        CheckoutAttempt? observedDuringCall = null;
+
+        factory.Gateway.OnCreate = async _ =>
+        {
+            // A fresh scope, so this reads committed state rather than the endpoint's
+            // change tracker. A row visible here was genuinely written to the database.
+            using var scope = factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<MeterlyDbContext>();
+
+            observedDuringCall = await db.CheckoutAttempts.AsNoTracking().SingleOrDefaultAsync(Ct);
+        };
+
+        using var client = await factory.CreateSignedInClientAsync();
+
+        await client.PostAsync("/billing/checkout", Body("""{"planKey":"pro-monthly"}"""), Ct);
+
+        Assert.NotNull(observedDuringCall);
+
+        // Pending with no session id: the honest state at that moment. A row claiming
+        // SessionCreated before Stripe answered would be a lie reconciliation acts on.
+        Assert.Equal(CheckoutAttemptStatus.Pending, observedDuringCall!.Status);
+        Assert.Null(observedDuringCall.StripeCheckoutSessionId);
+    }
+
+    [Fact]
+    public async Task The_idempotency_key_sent_to_stripe_is_the_one_derived_from_the_row()
+    {
+        // Not a key invented at call time. This is what makes the SDK's network retries
+        // safe rather than a way to create two sessions.
+        using var factory = new MeterlyWebFactory();
+        using var client = await factory.CreateSignedInClientAsync();
+
+        await client.PostAsync("/billing/checkout", Body("""{"planKey":"pro-monthly"}"""), Ct);
+
+        var attempt = Assert.Single(await AttemptsAsync(factory));
+        var sent = Assert.Single(factory.Gateway.Requests);
+
+        Assert.Equal($"checkout:{attempt.Id}", sent.IdempotencyKey);
+    }
+
+    [Fact]
+    public async Task Stripe_is_sent_the_server_side_price_and_the_cookie_customer()
+    {
+        using var factory = new MeterlyWebFactory();
+        using var client = await factory.CreateSignedInClientAsync();
+
+        await client.PostAsync(
+            "/billing/checkout",
+            Body("""{"planKey":"pro-monthly","priceId":"price_attacker_chosen"}"""),
+            Ct);
+
+        var sent = Assert.Single(factory.Gateway.Requests);
+
+        Assert.Equal("price_pro_monthly_test", sent.PriceId);
+        Assert.Equal("tester@example.com", sent.CustomerEmail);
+        Assert.Equal(14, sent.TrialDays);
+    }
+
+    [Fact]
+    public async Task The_return_urls_are_absolute_and_carry_the_session_placeholder()
+    {
+        // Stripe requires absolute URLs, and substitutes {CHECKOUT_SESSION_ID} literally —
+        // URL-encoding the braces silently breaks the substitution.
+        using var factory = new MeterlyWebFactory();
+        using var client = await factory.CreateSignedInClientAsync();
+
+        await client.PostAsync("/billing/checkout", Body("""{"planKey":"pro-monthly"}"""), Ct);
+
+        var sent = Assert.Single(factory.Gateway.Requests);
+
+        Assert.StartsWith("http", sent.SuccessUrl, StringComparison.Ordinal);
+        Assert.Contains("{CHECKOUT_SESSION_ID}", sent.SuccessUrl, StringComparison.Ordinal);
+        Assert.DoesNotContain("%7B", sent.SuccessUrl, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("{CHECKOUT_SESSION_ID}", sent.CancelUrl, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_deployment_with_no_stripe_key_returns_503_and_writes_nothing()
+    {
+        // The clone-and-run path: someone reading this repository has no Stripe account
+        // yet. The app must start, the pricing page must render, and checkout must explain
+        // itself rather than throw. 503 for the same reason a missing price id is 503 —
+        // the plan is real and this deployment cannot sell it.
+        using var factory = new MeterlyWebFactory(new Dictionary<string, string?>
+        {
+            ["Stripe:SecretKey"] = "",
+        });
+
+        using var client = await factory.CreateSignedInClientAsync();
+
+        var response = await client.PostAsync(
+            "/billing/checkout", Body("""{"planKey":"pro-monthly"}"""), Ct);
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+
+        // Guarded before the row is written: no value in recording an intent we cannot act
+        // on, and no value in asking Stripe either.
+        Assert.Empty(await AttemptsAsync(factory));
+        Assert.Empty(factory.Gateway.Requests);
+    }
+
+    [Fact]
+    public async Task No_session_is_requested_when_the_plan_is_rejected()
+    {
+        using var factory = new MeterlyWebFactory();
+        using var client = await factory.CreateSignedInClientAsync();
+
+        await client.PostAsync("/billing/checkout", Body("""{"planKey":"not-a-plan"}"""), Ct);
+
+        Assert.Empty(factory.Gateway.Requests);
     }
 
     [Fact]

@@ -1,5 +1,6 @@
 using Meterly.Billing;
 using Meterly.Billing.Catalog;
+using Meterly.Billing.Configuration;
 using Meterly.Infrastructure;
 using Meterly.Infrastructure.Persistence;
 using Meterly.Web.Authentication;
@@ -25,6 +26,10 @@ var app = builder.Build();
 // Report catalogue problems once, at startup, rather than at a customer's checkout.
 BillingServiceCollectionExtensions.LogCatalogueConfiguration(
     app.Services.GetRequiredService<PlanCatalogue>(),
+    app.Logger);
+
+BillingServiceCollectionExtensions.LogStripeConfiguration(
+    app.Services.GetRequiredService<StripeOptions>(),
     app.Logger);
 
 // Phase 1 applies migrations at startup for developer convenience.

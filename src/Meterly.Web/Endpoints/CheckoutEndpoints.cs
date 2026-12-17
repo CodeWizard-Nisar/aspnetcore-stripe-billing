@@ -1,5 +1,7 @@
 using System.Security.Claims;
 using Meterly.Billing.Catalog;
+using Meterly.Billing.Checkout;
+using Meterly.Billing.Configuration;
 using Meterly.Core.Checkout;
 using Meterly.Infrastructure.Persistence;
 using Meterly.Web.Authentication;
@@ -44,7 +46,8 @@ public sealed record CheckoutResponse(
     long IncludedCalls,
     int TrialDays,
     string Status,
-    Guid AttemptId);
+    Guid AttemptId,
+    string RedirectUrl);
 
 public static class CheckoutEndpoints
 {
@@ -73,7 +76,11 @@ public static class CheckoutEndpoints
         [FromBody] CheckoutRequest request,
         ClaimsPrincipal user,
         PlanCatalogue catalogue,
+        StripeOptions stripeOptions,
+        ICheckoutSessionGateway gateway,
         MeterlyDbContext db,
+        TimeProvider timeProvider,
+        HttpRequest httpRequest,
         ILoggerFactory loggerFactory,
         CancellationToken cancellationToken)
     {
@@ -124,6 +131,24 @@ public static class CheckoutEndpoints
 
         var plan = lookup.Plan;
 
+        // Checked BEFORE the attempt row is written: there is no value in recording an
+        // intent we have no means of acting on. Same 503 as a missing price id, because it
+        // is the same class of problem — the plan is real, and this deployment cannot sell
+        // it. Note the guard is on presence of a key, not validity: an invalid or live key
+        // stops the process at startup instead.
+        if (!stripeOptions.IsConfigured)
+        {
+            logger.LogError(
+                "Checkout blocked for plan {PlanKey}: no Stripe secret key is configured " +
+                "in this environment.",
+                plan.PlanKeyText);
+
+            return TypedResults.Problem(
+                title: "Payments are not available",
+                detail: "Checkout is not configured in this environment. Please try again later.",
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+
         // Logged at Information because this is the start of a money-moving flow, and the
         // first question during any billing incident is "what did we think they asked
         // for?". Note the plan KEY is logged, never the price id or anything from the
@@ -167,15 +192,73 @@ public static class CheckoutEndpoints
             customer.Id,
             plan.PlanKeyText);
 
-        // Step 4 calls Stripe here, using attempt.IdempotencyKey, and records the result
-        // with attempt.MarkSessionCreated or attempt.Fail.
+        // ===== 4. Ask Stripe for a Checkout Session. =====
+        var sessionRequest = new CheckoutSessionRequest(
+            AttemptId: attempt.Id,
+            StripeCustomerId: customer.StripeCustomerId,
+            CustomerEmail: customer.Email,
+            PriceId: plan.PriceId,
+            PlanKey: plan.PlanKeyText,
+            TrialDays: plan.Definition.TrialDays,
+            SuccessUrl: BuildReturnUrl(httpRequest, "/billing/success", attempt.Id, includeSessionPlaceholder: true),
+            CancelUrl: BuildReturnUrl(httpRequest, "/billing/cancel", attempt.Id, includeSessionPlaceholder: false),
+
+            // Not generated here. Read off the row that was committed a moment ago, which
+            // is the only reason a retry can present the same one.
+            IdempotencyKey: attempt.IdempotencyKey);
+
+        var session = await gateway.CreateAsync(sessionRequest, cancellationToken);
+
+        // Record the outcome against the intent. Step 5 wraps the call above in failure
+        // handling; this line is the success half of the same bookkeeping.
+        attempt.MarkSessionCreated(session.SessionId, timeProvider.GetUtcNow());
+
+        await db.SaveChangesAsync(cancellationToken);
+
         return TypedResults.Ok(new CheckoutResponse(
             plan.PlanKeyText,
             plan.Definition.Name,
             plan.Definition.IncludedCalls,
             plan.Definition.TrialDays,
-            Status: "attempt_recorded",
-            AttemptId: attempt.Id));
+            Status: "session_created",
+            AttemptId: attempt.Id,
+            RedirectUrl: session.RedirectUrl));
+    }
+
+    /// <summary>
+    /// Builds the absolute URL Stripe sends the customer back to.
+    /// </summary>
+    /// <remarks>
+    /// Stripe requires absolute URLs, so these are built from the incoming request rather
+    /// than configured. That is fine here and would NOT be fine behind a load balancer or
+    /// CDN without forwarded-headers middleware: the scheme and host would be the
+    /// internal ones and the customer would be redirected somewhere unreachable. A real
+    /// deployment configures a public base URL explicitly; this is a local-development
+    /// shortcut and the comment is the warning attached to it.
+    ///
+    /// The attempt id is on both URLs so the pages have something to show and log. The
+    /// success URL additionally carries Stripe's <c>{CHECKOUT_SESSION_ID}</c> placeholder,
+    /// which Stripe substitutes on redirect.
+    ///
+    /// Neither page may grant anything on the strength of these values. The customer
+    /// controls their own browser and can open the success URL directly, with any
+    /// attempt id they like — and even an honest redirect only proves Stripe accepted the
+    /// payment details, not that the payment cleared. The webhook is the only authority
+    /// for that, which is why step 6's pages display a message and nothing more.
+    /// </remarks>
+    private static string BuildReturnUrl(
+        HttpRequest request,
+        string path,
+        Guid attemptId,
+        bool includeSessionPlaceholder)
+    {
+        var baseUrl = $"{request.Scheme}://{request.Host}{path}?attempt={attemptId}";
+
+        // Not URL-encoded on purpose: Stripe matches this token literally and will not
+        // substitute an encoded form.
+        return includeSessionPlaceholder
+            ? $"{baseUrl}&session_id={{CHECKOUT_SESSION_ID}}"
+            : baseUrl;
     }
 
     /// <summary>

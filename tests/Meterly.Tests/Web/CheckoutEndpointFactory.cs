@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Meterly.Billing.Checkout;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
@@ -45,6 +46,9 @@ public sealed class MeterlyWebFactory(
     /// <summary>False to exercise the unauthenticated path.</summary>
     public bool IsAuthenticated { get; set; } = true;
 
+    /// <summary>The stand-in for Stripe. Inspect it to see what the endpoint sent.</summary>
+    public FakeCheckoutSessionGateway Gateway { get; } = new();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
@@ -58,6 +62,12 @@ public sealed class MeterlyWebFactory(
                 ["ConnectionStrings:Meterly"] = "Server=unused;Database=unused;",
                 ["Plans:Prices:pro-monthly"] = "price_pro_monthly_test",
                 ["Plans:Prices:scale-monthly"] = "price_scale_monthly_test",
+                // A syntactically valid TEST key, so the endpoint's IsConfigured guard
+                // passes and StripeOptions.Validate() is satisfied. Nothing ever reaches
+                // Stripe: ICheckoutSessionGateway is replaced below.
+                ["Stripe:SecretKey"] = "sk_test_meterly_tests_only",
+                ["Stripe:PublishableKey"] = "pk_test_meterly_tests_only",
+                ["Stripe:WebhookSigningSecret"] = "whsec_meterly_tests_only",
                 // pro-yearly and scale-yearly are deliberately left unconfigured so a test
                 // can assert the 503 path.
             });
@@ -117,6 +127,12 @@ public sealed class MeterlyWebFactory(
                 options.DefaultAuthenticateScheme = TestAuthHandler.SchemeName;
                 options.DefaultChallengeScheme = TestAuthHandler.SchemeName;
             });
+
+            // Replace the Stripe gateway with the fake. Registered as both the
+            // interface and the concrete type so a test can read what it was asked for.
+            services.RemoveAll<ICheckoutSessionGateway>();
+            services.AddSingleton(Gateway);
+            services.AddSingleton<ICheckoutSessionGateway>(Gateway);
 
             services.AddSingleton(this);
         });

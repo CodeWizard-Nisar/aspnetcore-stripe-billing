@@ -1,11 +1,13 @@
 using System.Net;
 using System.Text.RegularExpressions;
+using Meterly.Billing.Checkout;
 using Meterly.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 
 namespace Meterly.Tests.Web;
@@ -45,6 +47,9 @@ public class RealCookieSignInTests
                 {
                     ["ConnectionStrings:Meterly"] = "Server=unused;Database=unused;",
                     ["Plans:Prices:pro-monthly"] = "price_pro_monthly_test",
+                    ["Stripe:SecretKey"] = "sk_test_meterly_tests_only",
+                    ["Stripe:PublishableKey"] = "pk_test_meterly_tests_only",
+                    ["Stripe:WebhookSigningSecret"] = "whsec_meterly_tests_only",
                 }));
 
             builder.ConfigureServices(services =>
@@ -66,7 +71,9 @@ public class RealCookieSignInTests
                 services.AddDbContext<MeterlyDbContext>(options =>
                     options.UseInMemoryDatabase(_databaseName));
 
-                // NOTE: authentication is deliberately NOT replaced here.
+                // Stripe is replaced; authentication is deliberately NOT.
+                services.RemoveAll<ICheckoutSessionGateway>();
+                services.AddSingleton<ICheckoutSessionGateway, FakeCheckoutSessionGateway>();
             });
         }
     }
