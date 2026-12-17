@@ -18,6 +18,11 @@
          fails silently. -->
     <PackageReference Include="Microsoft.Extensions.Configuration.Json" />
     <PackageReference Include="Microsoft.Extensions.Configuration.Binder" />
+    <!-- Boots the real Meterly.Web application in memory. Needed because the properties
+         worth testing on a billing endpoint (401 instead of a 302, authorization applied
+         at all) live in the middleware wiring, not in the handler body. -->
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" />
   </ItemGroup>
 
   <ItemGroup>
@@ -33,6 +38,7 @@
     <ProjectReference Include="..\..\src\Meterly.Core\Meterly.Core.csproj" />
     <ProjectReference Include="..\..\src\Meterly.Billing\Meterly.Billing.csproj" />
     <ProjectReference Include="..\..\src\Meterly.Infrastructure\Meterly.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Meterly.Web\Meterly.Web.csproj" />
   </ItemGroup>
 
 </Project>

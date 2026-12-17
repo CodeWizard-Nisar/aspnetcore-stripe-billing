@@ -33,6 +33,27 @@
                             <a class="nav-link text-dark" asp-area="" asp-page="/Index">Pricing</a>
                         </li>
                     </ul>
+                    <ul class="navbar-nav">
+                        @if (User.Identity?.IsAuthenticated == true)
+                        {
+                            <li class="nav-item">
+                                <span class="nav-link text-muted">@User.Identity.Name</span>
+                            </li>
+                            <li class="nav-item">
+                                @* POST, not a link. A GET that changes state gets fired by
+                                   mail scanners and prefetchers. *@
+                                <form method="post" asp-page="/Account/SignOut" class="d-inline">
+                                    <button type="submit" class="btn btn-link nav-link">Sign out</button>
+                                </form>
+                            </li>
+                        }
+                        else
+                        {
+                            <li class="nav-item">
+                                <a class="nav-link text-dark" asp-page="/Account/SignIn">Sign in</a>
+                            </li>
+                        }
+                    </ul>
                 </div>
             </div>
         </nav>

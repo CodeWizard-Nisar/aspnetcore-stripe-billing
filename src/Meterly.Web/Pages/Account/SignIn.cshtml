@@ -1,0 +1,37 @@
+@page
+@model Meterly.Web.Pages.Account.SignInModel
+@{
+    ViewData["Title"] = "Sign in";
+}
+
+<div class="signin-panel">
+    <h1 class="h3">Sign in</h1>
+
+    @* The shortcut is stated on screen, not just in a comment. A reader who runs this
+       project should never be in any doubt that there is no real authentication here. *@
+    <div class="alert alert-warning">
+        <strong>No password — development sign-in.</strong>
+        Any email address works, and an unrecognised one creates a new customer. This
+        exists only to put a server-issued identity on the request so the billing
+        endpoints have something trustworthy to read. A real product would use ASP.NET
+        Core Identity or an external identity provider here.
+    </div>
+
+    <form method="post">
+        <div asp-validation-summary="ModelOnly" class="text-danger"></div>
+
+        <div class="mb-3">
+            <label asp-for="Email" class="form-label">Email address</label>
+            <input asp-for="Email" class="form-control" autocomplete="email"
+                   placeholder="you@example.com" />
+            <span asp-validation-for="Email" class="text-danger"></span>
+        </div>
+
+        <input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />
+        <button type="submit" class="btn btn-primary">Sign in</button>
+    </form>
+</div>
+
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+}

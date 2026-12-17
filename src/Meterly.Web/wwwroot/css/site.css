@@ -59,3 +59,6 @@ body {
 .plan-price small { font-size: 0.95rem; font-weight: 400; }
 
 footer.footer { padding: 1.5rem 0; margin-top: 3rem; font-size: 0.875rem; }
+
+.signin-panel { max-width: 32rem; margin: 2rem 0; }
+.navbar .btn-link.nav-link { padding: 0.5rem 0.75rem; text-decoration: none; }

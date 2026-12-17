@@ -2,6 +2,8 @@ using Meterly.Billing;
 using Meterly.Billing.Catalog;
 using Meterly.Infrastructure;
 using Meterly.Infrastructure.Persistence;
+using Meterly.Web.Authentication;
+using Meterly.Web.Endpoints;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
@@ -10,6 +12,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddRazorPages();
 builder.Services.AddMeterlyInfrastructure(builder.Configuration);
 builder.Services.AddMeterlyBilling(builder.Configuration);
+builder.Services.AddMeterlyAuthentication();
 
 // WHY a health check this early: docker-compose needs something to wait on, and the
 // Jobs worker needs to know the schema is up before it starts sweeping. "The process
@@ -75,9 +78,16 @@ else
 app.UseHttpsRedirection();
 app.UseStaticFiles();
 app.UseRouting();
+
+// Order matters and is not arbitrary: routing decides WHICH endpoint, authentication
+// decides WHO the caller is, authorization decides whether that who may reach that
+// endpoint. UseAuthentication before UseAuthorization, both after UseRouting.
+// Get this wrong and [Authorize] silently sees an anonymous principal on every request.
+app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapRazorPages();
+app.MapCheckoutEndpoints();
 app.MapHealthChecks("/health");
 
 app.Run();
