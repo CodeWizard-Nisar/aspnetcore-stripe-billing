@@ -121,4 +121,23 @@ public sealed class StripeOptions
     /// one check means either the clone will not run or the mistake gets a 503.
     /// </remarks>
     public bool IsConfigured => !string.IsNullOrWhiteSpace(SecretKey);
+
+    /// <summary>
+    /// Whether this deployment can verify webhook signatures at all.
+    /// </summary>
+    /// <remarks>
+    /// Separate from <see cref="IsConfigured"/> because the two secrets are obtained at
+    /// different moments and fail differently. The secret key comes from the dashboard the
+    /// moment you make an account; the signing secret is printed by `stripe listen` and
+    /// changes every time you restart it, so "I have a key but no current whsec" is the
+    /// normal state of a developer's machine between terminal sessions.
+    ///
+    /// WHY THERE IS NO "JUST SKIP VERIFICATION IF IT IS MISSING" BRANCH anywhere in this
+    /// codebase: that branch is a complete authentication bypass on the most privileged
+    /// endpoint in the application, and it is reached by *deleting a line of config* — which
+    /// is to say, by accident, in an environment nobody is watching. An unverifiable webhook
+    /// endpoint must refuse to process, and it must refuse in a way that Stripe retries
+    /// (503), so that the events are still waiting once the secret is put back.
+    /// </remarks>
+    public bool IsWebhookConfigured => !string.IsNullOrWhiteSpace(WebhookSigningSecret);
 }

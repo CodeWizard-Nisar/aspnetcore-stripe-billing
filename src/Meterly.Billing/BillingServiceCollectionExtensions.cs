@@ -1,6 +1,7 @@
 using Meterly.Billing.Catalog;
 using Meterly.Billing.Checkout;
 using Meterly.Billing.Configuration;
+using Meterly.Billing.Webhooks;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -35,31 +36,58 @@ public static class BillingServiceCollectionExtensions
             .AddOptions<StripeOptions>()
             .Bind(configuration.GetSection(StripeOptions.SectionName));
 
-        services.AddSingleton(sp => sp.GetRequiredService<IOptions<StripeOptions>>().Value);
-
-        // Read the key here, at registration, for the same reason the catalogue is: what
-        // we are about to build depends on it, and a key that changes under a half-finished
-        // checkout is not a scenario worth supporting.
-        var stripeOptions = configuration
-            .GetSection(StripeOptions.SectionName)
-            .Get<StripeOptions>() ?? new StripeOptions();
-
-        if (stripeOptions.IsConfigured)
+        // Resolved through IOptions, and validated on the way out.
+        //
+        // WHY Validate() LIVES HERE RATHER THAN AT REGISTRATION TIME, which is where Phase 2
+        // put it: configuration read during AddMeterlyBilling is read TOO EARLY. A host can
+        // add configuration sources after the service registrations run — WebApplicationFactory
+        // does exactly that, and so does anything layering a remote configuration provider —
+        // and `configuration.Get<StripeOptions>()` at registration time cannot see them. The
+        // consequence was not theoretical: the committed appsettings.json ships empty Stripe
+        // values, so under the test host every key read at registration time was blank.
+        //
+        // A live-key guard that silently does not run under some hosting arrangement is worse
+        // than no guard, because it is trusted. Hanging it off the resolve means it runs
+        // against the configuration the application actually ended up with, and Program.cs
+        // resolves this at startup, so it still fires before the first request.
+        services.AddSingleton(sp =>
         {
-            // Validate before building anything. This throws on a live key, which is the
-            // one failure this project refuses to be lenient about.
-            stripeOptions.Validate();
+            var options = sp.GetRequiredService<IOptions<StripeOptions>>().Value;
 
-            services.AddSingleton(BuildClient(stripeOptions));
-            services.AddSingleton<ICheckoutSessionGateway, StripeCheckoutSessionGateway>();
-        }
-        else
-        {
-            // No key: the app still starts, and checkout returns 503 rather than throwing.
-            // Same trade as the empty plan catalogue — someone reading this repository
-            // should be able to clone it and run it before they have a Stripe account.
-            services.AddSingleton<ICheckoutSessionGateway, UnconfiguredCheckoutSessionGateway>();
-        }
+            if (options.IsConfigured)
+            {
+                options.Validate();
+            }
+
+            return options;
+        });
+
+        // Both Stripe-facing implementations are chosen when they are first RESOLVED, not
+        // when they are registered, for the reason above. Singleton, so the choice is still
+        // made exactly once per process — a key that changes under a half-finished checkout
+        // is not a scenario worth supporting.
+        services.AddSingleton(sp => BuildClient(sp.GetRequiredService<StripeOptions>()));
+
+        services.AddSingleton<ICheckoutSessionGateway>(sp =>
+            sp.GetRequiredService<StripeOptions>().IsConfigured
+                ? ActivatorUtilities.CreateInstance<StripeCheckoutSessionGateway>(sp)
+
+                // No key: the app still starts, and checkout returns 503 rather than throwing.
+                // Same trade as the empty plan catalogue — someone reading this repository
+                // should be able to clone it and run it before they have a Stripe account.
+                : ActivatorUtilities.CreateInstance<UnconfiguredCheckoutSessionGateway>(sp));
+
+        // The webhook verifier is chosen by a DIFFERENT condition from the gateway above, and
+        // the difference is the point. Checkout needs the secret key; verification needs the
+        // signing secret. They are separate secrets, obtained at separate moments, and a
+        // deployment can genuinely have one and not the other — `stripe listen` prints a new
+        // whsec every time it starts, so a developer's machine is in that state regularly.
+        // One combined "is Stripe set up?" flag would make a missing signing secret present
+        // itself as a broken checkout button.
+        services.AddSingleton<IWebhookSignatureVerifier>(sp =>
+            sp.GetRequiredService<StripeOptions>().IsWebhookConfigured
+                ? ActivatorUtilities.CreateInstance<StripeWebhookSignatureVerifier>(sp)
+                : ActivatorUtilities.CreateInstance<UnconfiguredWebhookSignatureVerifier>(sp));
 
         return services;
     }
@@ -117,6 +145,17 @@ public static class BillingServiceCollectionExtensions
 
         logger.LogInformation(
             "Stripe configured in TEST mode. No real money can move from this process.");
+
+        if (!options.IsWebhookConfigured)
+        {
+            // Unreachable while StripeOptions.Validate insists on a whsec_ prefix whenever a
+            // secret key is present — kept because that guard is one edit away from being
+            // relaxed, and the failure it would uncover (every webhook 503s, billing state
+            // silently stops advancing) is one nobody would connect to a config change.
+            logger.LogCritical(
+                "Stripe:WebhookSigningSecret is NOT configured. Webhook deliveries will be " +
+                "rejected with 503 and no subscription state will advance.");
+        }
     }
 
     /// <summary>

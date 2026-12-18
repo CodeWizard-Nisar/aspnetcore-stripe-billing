@@ -93,6 +93,7 @@ app.UseAuthorization();
 
 app.MapRazorPages();
 app.MapCheckoutEndpoints();
+app.MapWebhookEndpoints();
 app.MapHealthChecks("/health");
 
 app.Run();
