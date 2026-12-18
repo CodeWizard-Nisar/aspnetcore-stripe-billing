@@ -67,6 +67,7 @@ tests/
 docs/
   domain-model.md          Phase 1 — the model, and why it is shaped this way
   checkout.md              Phase 2 — plan resolution, the attempt log, idempotency
+  playbook.md              rules, trade-offs, edge cases and security practices
 ```
 
 The boundary between `Core` and `Billing` is enforced by a test, not a convention:
@@ -163,6 +164,8 @@ compile and only one is right. The skipped tests are the specification.
   webhook table is an inbox, and why reconciliation never self-heals
 - [docs/checkout.md](docs/checkout.md) — why the attempt row is written before Stripe is
   called, why the idempotency key is per attempt, and why the success page grants nothing
+- [docs/playbook.md](docs/playbook.md) — **the consolidated reference**: every security
+  rule, trade-off and edge case, marked implemented or planned
 
 Coming in later phases: `docs/webhooks.md`, `docs/idempotency.md`, `docs/testing.md`,
 `docs/what-breaks-in-production.md`.
