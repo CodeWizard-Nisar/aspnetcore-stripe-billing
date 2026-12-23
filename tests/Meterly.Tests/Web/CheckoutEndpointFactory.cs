@@ -34,10 +34,19 @@ namespace Meterly.Tests.Web;
 /// firing, which is exactly what the in-memory provider cannot do — and is precisely why
 /// the webhook inbox tests in Phase 3 will need a real database.
 /// </remarks>
+/// <param name="useRelationalDatabase">
+/// True to back the application with in-process SQLite instead of the EF in-memory provider.
+/// Needed by any test whose claim is about the DATABASE rather than about HTTP — the inbox's
+/// unique index above all, which the in-memory provider does not enforce and never will. See
+/// <see cref="SqliteDatabase"/> for what that does and does not prove.
+/// </param>
 public sealed class MeterlyWebFactory(
-    Dictionary<string, string?>? configuration = null)
+    Dictionary<string, string?>? configuration = null,
+    bool useRelationalDatabase = false)
     : WebApplicationFactory<Program>
 {
+    private SqliteDatabase? _sqlite;
+
     public Guid SeededCustomerId { get; } = Guid.CreateVersion7();
 
     /// <summary>Set to null to simulate a signed cookie whose customer row has gone.</summary>
@@ -106,16 +115,34 @@ public sealed class MeterlyWebFactory(
                 services.Remove(registration);
             }
 
-            var databaseName = $"meterly-tests-{Guid.CreateVersion7()}";
+            if (useRelationalDatabase)
+            {
+                // Created here, once, and held for the factory's lifetime: a SQLite in-memory
+                // database lives exactly as long as a connection to it. Every request shares
+                // the one connection, which is fine because these tests issue requests in
+                // sequence and would not be fine under real concurrency.
+                _sqlite = new SqliteDatabase();
 
-            services.AddDbContext<MeterlyDbContext>(options =>
-                options.UseInMemoryDatabase(databaseName)
-                    // The in-memory provider warns that it cannot honour transactions.
-                    // Suppressed because these tests do not assert transactional
-                    // behaviour; Phase 3's tests will use a real database precisely
-                    // because they do.
-                    .ConfigureWarnings(w =>
-                        w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.InMemoryEventId.TransactionIgnoredWarning)));
+                services.AddDbContext<MeterlyDbContext>(options =>
+                    options.UseSqlite(_sqlite.Connection));
+            }
+            else
+            {
+                // WHY a field and not an expression inline: AddDbContext registers
+                // DbContextOptions<T> as SCOPED, so the options lambda runs once per scope —
+                // which is once per request. A name generated inside it gives every request
+                // its own empty database. (Computed here rather than in a field because
+                // ConfigureServices itself runs only once.)
+                var databaseName = $"meterly-tests-{Guid.CreateVersion7()}";
+
+                services.AddDbContext<MeterlyDbContext>(options =>
+                    options.UseInMemoryDatabase(databaseName)
+                        // The in-memory provider warns that it cannot honour transactions.
+                        // Suppressed because these tests do not assert transactional
+                        // behaviour; the ones that do pass useRelationalDatabase: true.
+                        .ConfigureWarnings(w =>
+                            w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.InMemoryEventId.TransactionIgnoredWarning)));
+            }
 
             // Replace cookie authentication with a handler we can steer per test.
             services.AddAuthentication(TestAuthHandler.SchemeName)
@@ -167,6 +194,19 @@ public sealed class MeterlyWebFactory(
 
             db.Customers.Add(customer);
             await db.SaveChangesAsync();
+        }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        base.Dispose(disposing);
+
+        if (disposing)
+        {
+            // Closes the connection, which is what actually deletes a SQLite in-memory
+            // database. Ordered after the base call so the host has finished with it first.
+            _sqlite?.Dispose();
+            _sqlite = null;
         }
     }
 }

@@ -27,7 +27,15 @@ public class WebhookEventConfiguration : IEntityTypeConfiguration<WebhookEvent>
         // The raw body, unbounded. Stripe event payloads with expanded objects can exceed
         // 8KB, and truncating one destroys the ability to replay it — which is the whole
         // reason the payload is stored.
-        builder.Property(w => w.Payload).HasColumnType("nvarchar(max)").IsRequired();
+        //
+        // NO HasColumnType, deliberately. A required string with no maximum length already
+        // resolves to nvarchar(max) on SQL Server, so naming the type added nothing and cost
+        // portability: "max" is SQL Server's spelling and every other provider rejects it,
+        // which made the model impossible to create on anything else. That mattered the
+        // moment step 2 needed a test against an engine that actually enforces unique
+        // indexes, since the EF in-memory provider enforces nothing. The generated SQL Server
+        // column is byte-for-byte what it was.
+        builder.Property(w => w.Payload).IsRequired();
 
         // ===== EXACTLY-ONCE DELIVERY, IN ONE LINE =====
         //

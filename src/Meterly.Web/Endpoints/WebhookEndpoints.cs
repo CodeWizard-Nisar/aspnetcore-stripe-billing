@@ -1,6 +1,9 @@
 using System.Text;
 using Meterly.Billing.Webhooks;
+using Meterly.Core.Integration;
+using Meterly.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.EntityFrameworkCore;
 
 namespace Meterly.Web.Endpoints;
 
@@ -98,7 +101,7 @@ public static class WebhookEndpoints
             // every webhook silently redirecting to a login page.
             .AllowAnonymous()
             .WithName("StripeWebhook")
-            .WithSummary("Receives Stripe webhook deliveries. Verifies the signature and nothing else yet.");
+            .WithSummary("Receives Stripe webhook deliveries: verifies the signature, stores one inbox row, returns 200.");
 
         return app;
     }
@@ -106,6 +109,8 @@ public static class WebhookEndpoints
     private static async Task<IResult> ReceiveStripeEventAsync(
         HttpRequest httpRequest,
         IWebhookSignatureVerifier verifier,
+        MeterlyDbContext db,
+        TimeProvider timeProvider,
         ILoggerFactory loggerFactory,
         CancellationToken cancellationToken)
     {
@@ -183,21 +188,110 @@ public static class WebhookEndpoints
                 envelope.EventType);
         }
 
-        // STEP 1 ENDS HERE, and the honest version of what that means: the delivery has been
-        // proven authentic and is then DISCARDED. Step 2 inserts one row between this log
-        // line and the 200 below, and that insert is the only thing that will ever stand
-        // between verification and the response.
+        // ===== THE INBOX. One INSERT, and then 200. =====
+        //
+        // The payload goes in verbatim — the same string the signature was computed over, not
+        // a projection of it. A handler with a bug is fixed by correcting the code and
+        // replaying the event, and you can only replay what you kept.
+        //
+        // ReceivedAt comes from the clock; EventCreatedAt comes from Stripe. Keeping both is
+        // not redundancy: the gap between them IS the out-of-order problem. An event created
+        // at 10:00:01 can arrive at 10:05 after a retry, long after one created at 10:00:04
+        // arrived on time. Step 4 orders by created and would have nothing to order by if
+        // this collapsed into a single timestamp.
+        var inboxEvent = new WebhookEvent(
+            stripeEventId: envelope.EventId,
+            eventType: envelope.EventType,
+            payload: payload,
+            eventCreatedAt: envelope.EventCreatedAt,
+            receivedAt: timeProvider.GetUtcNow(),
+            apiVersion: envelope.ApiVersion,
+            isLiveMode: envelope.IsLiveMode);
+
+        db.WebhookEvents.Add(inboxEvent);
+
+        try
+        {
+            // CancellationToken.None, deliberately, and for a different reason from Phase 2's
+            // RecordFailureAsync. If Stripe has already timed out and dropped the connection,
+            // the ambient token is cancelled — and honouring it here would abandon the only
+            // copy of the event we will ever hold in the one moment it mattered. The write is
+            // bounded, it is a single INSERT, and finishing it means Stripe's retry arrives to
+            // find the event already recorded.
+            await db.SaveChangesAsync(CancellationToken.None);
+        }
+        catch (DbUpdateException exception)
+        {
+            // The unit of work is over either way, so stop tracking the failed insert before
+            // doing anything else. Leave it Added and any later SaveChanges on this context
+            // would try the same doomed INSERT again.
+            db.ChangeTracker.Clear();
+
+            // DUPLICATE DETECTION WITHOUT AN ERROR NUMBER, which is the decision in this
+            // block worth arguing about.
+            //
+            // The textbook version matches on SQL Server's 2601/2627 by reaching into
+            // DbUpdateException.InnerException and casting it to SqlException. It works, and
+            // it has two costs. It welds the endpoint to one database engine — the same code
+            // on PostgreSQL or SQLite silently stops recognising duplicates and starts
+            // returning 500 for every redelivery. And a SqlException cannot be constructed in
+            // a test, so the single most important branch in this file becomes the one branch
+            // no test can reach.
+            //
+            // Asking the database instead is engine-agnostic and says what we actually mean:
+            // the insert failed, so is the event nonetheless on file? If yes, this was a
+            // redelivery and Stripe is owed a 200. If no, something else broke — a dead
+            // connection, a full disk — and that must become a 500 so Stripe retries. One
+            // extra SELECT, only ever on the failure path.
+            var alreadyStored = await db.WebhookEvents
+                .AsNoTracking()
+                .AnyAsync(w => w.StripeEventId == envelope.EventId, CancellationToken.None);
+
+            if (!alreadyStored)
+            {
+                // Not a duplicate, so we have genuinely failed to record a real event.
+                // Critical, and rethrown on purpose: the 500 it becomes is what puts the
+                // event back in Stripe's retry queue, which is the only place it still exists.
+                logger.LogCritical(
+                    exception,
+                    "Failed to store webhook event {StripeEventId} ({EventType}) and no row " +
+                    "for it exists. Returning 500 so Stripe redelivers.",
+                    envelope.EventId,
+                    envelope.EventType);
+
+                throw;
+            }
+
+            // Note what does NOT happen here: nothing is updated. No counter, no timestamp,
+            // no "last seen". The row may be in the middle of being processed by a worker
+            // right now, and a redelivery is not news — it is Stripe asking a question we
+            // have already answered.
+            //
+            // Information, not Warning. Duplicate deliveries are NORMAL. At-least-once means
+            // a retry is the system working, not failing, and a Warning on each one would
+            // make a healthy integration look sick.
+            logger.LogInformation(
+                "Duplicate delivery of webhook event {StripeEventId} ({EventType}); already " +
+                "in the inbox, acknowledging without reprocessing.",
+                envelope.EventId,
+                envelope.EventType);
+
+            return TypedResults.Ok();
+        }
+
         logger.LogInformation(
-            "Verified webhook event {StripeEventId} ({EventType}) created at {EventCreatedAt}, " +
-            "api version {ApiVersion}. NOT YET STORED — the inbox arrives in step 2.",
+            "Stored webhook event {StripeEventId} ({EventType}) created at {EventCreatedAt}, " +
+            "api version {ApiVersion}, as inbox row {InboxId}.",
             envelope.EventId,
             envelope.EventType,
             envelope.EventCreatedAt,
-            envelope.ApiVersion ?? "(unspecified)");
+            envelope.ApiVersion ?? "(unspecified)",
+            inboxEvent.Id);
 
-        // Empty 200. Stripe ignores the response body entirely — only the status code
-        // matters — and an endpoint that tells an unauthenticated caller what it just
-        // accepted is giving away more than it gains.
+        // Empty 200, and the row above is the ONLY thing between verification and this line.
+        // Stripe ignores the response body entirely — only the status code matters — and an
+        // endpoint that tells an unauthenticated caller what it just accepted is giving away
+        // more than it gains.
         return TypedResults.Ok();
     }
 
