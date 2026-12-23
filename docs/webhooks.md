@@ -383,19 +383,71 @@ the `invoice.*` handlers. That is Phase 4.
 
 ---
 
-## 8. Hardening left for later phases
+## 8. The admin log
+
+`/Admin/Webhooks` shows every delivery, its status, attempt count, last error and both
+timestamps, filtered by status or event type, with a **Requeue** button on the rows that can
+take one.
+
+A dead-lettered row with no screen to show it on is the same as a lost event. Everything the
+inbox does — keeping the raw payload, counting attempts, recording the last error, marking a
+row terminal instead of discarding it — only pays off if somebody can see the result and act.
+
+### Who can see it
+
+Administrators are a list of email addresses in configuration (`Admin:Emails`), empty by
+default, so a fresh clone has no admin and the page is unreachable. A matching address gets a
+claim **at sign-in**, written by the server into the encrypted cookie; the page is guarded by
+an authorization policy requiring that claim.
+
+Why a configuration list rather than an `IsAdmin` column: a column needs a way to set it, and
+that needs an answer to "who may grant admin" — a whole permissions model that teaches nothing
+about Stripe. A list in configuration cannot be changed by anything the application itself
+does, so no injection and no compromised account can add an admin. The cost, stated plainly:
+changing it is a deployment, and a removed address keeps its claim until the cookie expires.
+
+### Three properties worth knowing about
+
+**The list does not render the payload.** Each payload is a verbatim Stripe event — customer
+emails, amounts, provider ids, for every customer. The page model projects to a record that
+has no payload field, so it is not in the query, not in memory and not reachable from the
+view. A test asserts a seeded marker inside a payload never appears in the HTML.
+
+**Requeue is a POST with an antiforgery token.** A GET that changes state is fired by mail
+scanners, link previews and browser prefetchers, so hovering over a row would requeue it. The
+token proves the request came from our own page — it is *not* an authorization check, and a
+test confirms a signed-in non-admin holding a valid token is still refused.
+
+**Requeue is status-guarded in the UPDATE itself**, not by loading the row and checking. Only
+`DeadLettered` and `Skipped` qualify. `Processing` is excluded because a worker may hold the
+claim right now, and setting it back to `Pending` would have the event applied twice
+concurrently. Load-check-save leaves exactly the window the worker wins.
+
+It also **does not reset the attempt count**, so a requeued row gets one further attempt and
+dead-letters again immediately if the cause was not actually fixed — rather than spending two
+more hours finding that out. And it **does not process the event**: it returns the row to the
+queue, and the worker picks it up within five seconds. Running the handler inline in a web
+request would undo the separation the whole design rests on.
+
+---
+
+## 9. Hardening left for later phases
 
 Stated plainly, because an unfinished list reads as a finished one.
 
 - **No `invoice.*` handlers yet** — payment success and failure, dunning, overage. Phase 4/5.
-- **No admin webhook log or requeue button** — a dead-lettered row currently needs SQL. Phase 3
-  step 6.
+- **No detail view for a payload.** The log deliberately does not render it, so reading the
+  raw event still needs a query. A detail page would need to be a separate, logged action
+  rather than a column.
+- **No alert when a dead-letter appears.** The log shows it; somebody has to look.
 - **The 500-on-genuine-write-failure branch has no test** — it needs a database that accepts a
   connection and then refuses the write.
 - **SQL Server concurrency is unproven.** The duplicate and claim tests run on SQLite, which
   has a different unique-violation error, no `rowversion`, and different locking. They prove
   the mechanism exists and is handled; they do not prove behaviour under real contention.
 - **No alert on dead-letter depth.** The worker logs it; nothing pages anyone.
+- **Admins are a configuration list**, so changing it is a deployment, and a removed address
+  keeps its claim until the cookie expires. A real product wants roles from an IdP.
 
 ---
 

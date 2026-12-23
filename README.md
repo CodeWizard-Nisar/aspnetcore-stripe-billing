@@ -116,8 +116,23 @@ dotnet dev-certs https --trust
 dotnet test
 ```
 
-> 324 tests pass. 16 are **skipped on purpose** — they are the specification for the
+> 341 tests pass. 16 are **skipped on purpose** — they are the specification for the
 > `// TODO(nisar)` exercises described below.
+
+### The admin webhook log (from Phase 3)
+
+`/Admin/Webhooks` shows every Stripe delivery, its status, attempt count and last error, and
+lets a human requeue a dead-lettered row. **It has no admin by default** — the most sensitive
+page in the application, since every row is another customer's billing activity, is
+unreachable until you name yourself:
+
+```bash
+dotnet user-secrets set "Admin:Emails:0" "you@example.com" --project src/Meterly.Web
+```
+
+Sign in again afterwards: the claim is written into the cookie at sign-in, so the change does
+not reach an existing session. See [docs/webhooks.md](docs/webhooks.md) for what the page
+deliberately does not show, and why requeue is guarded the way it is.
 
 ### Stripe keys (from Phase 2)
 

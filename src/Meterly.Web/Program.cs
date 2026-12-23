@@ -13,7 +13,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddRazorPages();
 builder.Services.AddMeterlyInfrastructure(builder.Configuration);
 builder.Services.AddMeterlyBilling(builder.Configuration);
-builder.Services.AddMeterlyAuthentication();
+builder.Services.AddMeterlyAuthentication(builder.Configuration);
 
 // WHY a health check this early: docker-compose needs something to wait on, and the
 // Jobs worker needs to know the schema is up before it starts sweeping. "The process

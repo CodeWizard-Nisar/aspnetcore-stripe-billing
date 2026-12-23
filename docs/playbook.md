@@ -467,9 +467,17 @@ paid. Failed-then-Completed is handled the other way round and deliberately: Str
 wins over our local guess, because a network error on the way back from a successful call
 means the customer may well have paid.
 
-**Still open in Phase 3:** no `invoice.*` handlers, no admin webhook log or requeue button,
-and SQL Server concurrency is unproven — the duplicate and claim tests run on SQLite, which
-has a different unique-violation error, no `rowversion` and different locking.
+**The admin log exists** at `/Admin/Webhooks`: every delivery with its status, attempt count
+and last error, and a requeue button on `DeadLettered` and `Skipped` rows. Three rules it
+encodes — the list never renders the payload, because one page showing every customer's
+billing data is a different class of leak from one customer's own page; requeue is a POST with
+an antiforgery token, because a GET that mutates is fired by prefetchers; and the requeue is
+guarded inside the UPDATE rather than by an if, because `Processing` must be excluded and
+load-check-save leaves the window a worker wins.
+
+**Still open in Phase 3:** no `invoice.*` handlers, and SQL Server concurrency is unproven —
+the duplicate and claim tests run on SQLite, which has a different unique-violation error, no
+`rowversion` and different locking.
 
 ### Phases 4–6
 

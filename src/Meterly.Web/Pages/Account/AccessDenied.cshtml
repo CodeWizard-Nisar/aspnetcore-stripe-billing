@@ -1,0 +1,18 @@
+@page
+@model Meterly.Web.Pages.Account.AccessDeniedModel
+@{
+    ViewData["Title"] = "Not allowed";
+}
+
+<h1 class="h3">Not allowed</h1>
+<p>
+    You are signed in, but this page is restricted to administrators.
+</p>
+<p class="text-muted small">
+    @* Says what to change without naming the configured addresses: listing them here would
+       turn a 403 into a directory of accounts worth attacking. *@
+    Administrators are configured per deployment under <code>Admin:Emails</code>. Signing in
+    again after that list changes is what picks the change up, because the claim is written
+    into the cookie at sign-in.
+</p>
+<a class="btn btn-outline-dark" asp-page="/Index">Back to pricing</a>

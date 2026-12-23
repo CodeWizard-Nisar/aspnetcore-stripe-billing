@@ -24,7 +24,7 @@ namespace Meterly.Web.Pages.Account;
 /// cannot tell this apart from a real login, which is the point — the lesson about never
 /// trusting the request body stays intact even though the login itself is fake.
 /// </remarks>
-public class SignInModel(MeterlyDbContext db) : PageModel
+public class SignInModel(MeterlyDbContext db, AdminOptions adminOptions) : PageModel
 {
     [BindProperty]
     [Required(ErrorMessage = "An email address is required.")]
@@ -58,14 +58,30 @@ public class SignInModel(MeterlyDbContext db) : PageModel
             await db.SaveChangesAsync(cancellationToken);
         }
 
-        var identity = new ClaimsIdentity(
-            [
-                // The claim billing reads. Everything else is for display.
-                new Claim(MeterlyClaims.CustomerId, customer.Id.ToString()),
-                new Claim(ClaimTypes.Email, customer.Email),
-                new Claim(ClaimTypes.Name, customer.DisplayName),
-            ],
-            MeterlyClaims.AuthenticationScheme);
+        var claims = new List<Claim>
+        {
+            // The claim billing reads. Everything else is for display.
+            new(MeterlyClaims.CustomerId, customer.Id.ToString()),
+            new(ClaimTypes.Email, customer.Email),
+            new(ClaimTypes.Name, customer.DisplayName),
+        };
+
+        // ADDED HERE, NOT CHECKED AT THE PAGE. The admin area asks "does this principal carry
+        // the claim", and the only code that can put the claim there is this line, which
+        // reads a deployment's configuration. There is deliberately no path from a request to
+        // this decision: no header, no query string, no field on the form above.
+        //
+        // The cookie is encrypted and signed by the server, so a customer cannot mint one —
+        // and because the claim is written at sign-in, removing an address from configuration
+        // does not revoke an existing session until the cookie expires. That is the known cost
+        // of claims in a cookie, and the fix for a real product is a short expiry or a
+        // revocation check on each request, not a longer list of claims.
+        if (adminOptions.IsAdmin(customer.Email))
+        {
+            claims.Add(new Claim(MeterlyClaims.IsAdmin, "true"));
+        }
+
+        var identity = new ClaimsIdentity(claims, MeterlyClaims.AuthenticationScheme);
 
         await HttpContext.SignInAsync(
             MeterlyClaims.AuthenticationScheme,

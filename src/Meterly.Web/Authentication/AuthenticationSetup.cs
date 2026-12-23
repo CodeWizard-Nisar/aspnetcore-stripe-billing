@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.Extensions.Options;
 
 namespace Meterly.Web.Authentication;
 
@@ -14,8 +15,21 @@ public static class AuthenticationSetup
     /// puts ASP.NET Core Identity or an external IdP here. What matters for Meterly is
     /// only that a request arrives carrying a customer identity the SERVER established.
     /// </remarks>
-    public static IServiceCollection AddMeterlyAuthentication(this IServiceCollection services)
+    public static IServiceCollection AddMeterlyAuthentication(
+        this IServiceCollection services,
+        IConfiguration configuration)
     {
+        ArgumentNullException.ThrowIfNull(configuration);
+
+        services
+            .AddOptions<AdminOptions>()
+            .Bind(configuration.GetSection(AdminOptions.SectionName));
+
+        // Resolved rather than bound at registration time, for the same reason the Stripe
+        // options are: a host can add configuration sources after services are registered,
+        // and reading the section here would snapshot an empty one.
+        services.AddSingleton(sp => sp.GetRequiredService<IOptions<AdminOptions>>().Value);
+
         services
             .AddAuthentication(MeterlyClaims.AuthenticationScheme)
             .AddCookie(MeterlyClaims.AuthenticationScheme, options =>
@@ -43,6 +57,12 @@ public static class AuthenticationSetup
 
                 options.LoginPath = "/Account/SignIn";
                 options.LogoutPath = "/Account/SignOut";
+
+                // A real page, because the default is "/Account/AccessDenied" and a redirect
+                // to a page that does not exist turns a 403 into a 404 — which reads as "no
+                // such admin area" rather than "you are not allowed in", and sends the next
+                // person debugging routing instead of permissions.
+                options.AccessDeniedPath = "/Account/AccessDenied";
                 options.ExpireTimeSpan = TimeSpan.FromDays(7);
                 options.SlidingExpiration = true;
 
@@ -82,7 +102,10 @@ public static class AuthenticationSetup
                 };
             });
 
-        services.AddAuthorization();
+        services.AddAuthorizationBuilder()
+            .AddPolicy(MeterlyClaims.AdminPolicy, policy => policy
+                .RequireAuthenticatedUser()
+                .RequireClaim(MeterlyClaims.IsAdmin, "true"));
 
         return services;
     }

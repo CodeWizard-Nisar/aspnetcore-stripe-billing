@@ -1,0 +1,155 @@
+@page
+@using Meterly.Core.Integration
+@model Meterly.Web.Pages.Admin.WebhooksModel
+@{
+    ViewData["Title"] = "Webhook inbox";
+}
+
+<h1 class="h3">Webhook inbox</h1>
+<p class="text-muted">
+    Every delivery Stripe has made to this deployment, whether or not it was applied.
+    Nothing is deleted &mdash; a row that was not applied says so, and why.
+</p>
+
+@if (Model.Notice is not null)
+{
+    <div class="alert alert-info">@Model.Notice</div>
+}
+
+<div class="mb-3">
+    @foreach (var status in Enum.GetValues<WebhookProcessingStatus>())
+    {
+        var count = Model.Counts.GetValueOrDefault(status);
+        <a class="btn btn-sm @(Model.Status == status ? "btn-dark" : "btn-outline-secondary") me-1"
+           asp-page="/Admin/Webhooks" asp-route-status="@status" asp-route-eventType="@Model.EventType">
+            @status <span class="badge bg-light text-dark">@count</span>
+        </a>
+    }
+    <a class="btn btn-sm @(Model.Status is null ? "btn-dark" : "btn-outline-secondary")"
+       asp-page="/Admin/Webhooks" asp-route-eventType="@Model.EventType">All</a>
+</div>
+
+<form method="get" class="row g-2 mb-3">
+    @* GET, because filtering does not change anything. The requeue form below is the only
+       POST on this page, which is the distinction that matters: a GET must be safe to
+       repeat, bookmark and prefetch. *@
+    <div class="col-auto">
+        <input type="text" class="form-control form-control-sm" name="eventType"
+               value="@Model.EventType" placeholder="customer.subscription.updated" size="36" />
+    </div>
+    <input type="hidden" name="status" value="@(Model.Status?.ToString())" />
+    <div class="col-auto">
+        <button type="submit" class="btn btn-sm btn-outline-dark">Filter by event type</button>
+    </div>
+</form>
+
+@if (Model.Rows.Count == 0)
+{
+    <div class="alert alert-light border">
+        No events match. If you expected some, check that <code>Meterly.Jobs</code> is running
+        &mdash; the web app stores deliveries, but only the worker applies them.
+    </div>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table table-sm align-middle">
+            <thead>
+                <tr>
+                    <th>Event</th>
+                    <th>Status</th>
+                    <th class="text-end">Attempts</th>
+                    <th>Received</th>
+                    <th>Outcome</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+            @foreach (var row in Model.Rows)
+            {
+                <tr>
+                    <td>
+                        <code>@row.EventType</code><br />
+                        @* The provider event id, so a question about this row can be answered
+                           in Stripe's own dashboard rather than by guessing. *@
+                        <small class="text-muted">@row.StripeEventId</small>
+                        @if (row.IsLiveMode)
+                        {
+                            <br /><span class="badge bg-danger">LIVE MODE</span>
+                        }
+                    </td>
+                    <td><span class="badge @row.StatusCssClass">@row.Status</span></td>
+                    <td class="text-end">@row.AttemptCount</td>
+                    <td>
+                        <small>@row.ReceivedAt.ToString("u")</small><br />
+                        @* Both timestamps, because the gap between them is the diagnosis when
+                           somebody asks why an event was applied late. *@
+                        <small class="text-muted">created @row.EventCreatedAt.ToString("u")</small>
+                    </td>
+                    <td style="max-width: 32rem;">
+                        @if (row.RelatedObjectId is not null)
+                        {
+                            <small class="text-muted d-block">@row.RelatedObjectId</small>
+                        }
+                        @if (row.NextAttemptAt is { } nextAttemptAt)
+                        {
+                            <small class="d-block">retry at @nextAttemptAt.ToString("u")</small>
+                        }
+                        @if (row.LastError is not null)
+                        {
+                            @* Razor encodes this. The value is a handler's exception message,
+                               which can contain a provider id or a quoted payload fragment —
+                               rendering it raw would make an admin page an XSS sink fed by
+                               data from outside the application. *@
+                            <small class="text-danger d-block">@row.LastError</small>
+                        }
+                    </td>
+                    <td class="text-end">
+                        @if (row.CanRequeue)
+                        {
+                            <form method="post" asp-page-handler="Requeue" asp-route-id="@row.Id"
+                                  class="d-inline">
+                                @* No confirm dialog: requeueing is reversible in the sense that
+                                   handlers are idempotent, and the attempt count is not reset,
+                                   so the worst case is one more failed attempt. *@
+                                <button type="submit" class="btn btn-sm btn-outline-danger">
+                                    Requeue
+                                </button>
+                            </form>
+                        }
+                    </td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </div>
+
+    <div class="d-flex justify-content-between align-items-center">
+        <small class="text-muted">
+            @Model.Rows.Count of @Model.TotalMatching matching &mdash; page @Model.PageNumber
+        </small>
+        <div>
+            @if (Model.HasPreviousPage)
+            {
+                <a class="btn btn-sm btn-outline-secondary" asp-page="/Admin/Webhooks"
+                   asp-route-status="@(Model.Status?.ToString())" asp-route-eventType="@Model.EventType"
+                   asp-route-page="@(Model.PageNumber - 1)">Previous</a>
+            }
+            @if (Model.HasNextPage)
+            {
+                <a class="btn btn-sm btn-outline-secondary" asp-page="/Admin/Webhooks"
+                   asp-route-status="@(Model.Status?.ToString())" asp-route-eventType="@Model.EventType"
+                   asp-route-page="@(Model.PageNumber + 1)">Next</a>
+            }
+        </div>
+    </div>
+}
+
+<hr />
+
+<p class="text-muted small mb-0">
+    <strong>Requeue</strong> returns a <code>DeadLettered</code> or <code>Skipped</code> row to
+    the queue; the worker picks it up within a few seconds. It does <em>not</em> reset the
+    attempt count, so a row that fails again dead-letters immediately rather than consuming
+    another eight retries. Fix the cause first &mdash; the reason is in the Outcome column.
+</p>

@@ -32,6 +32,15 @@
                         <li class="nav-item">
                             <a class="nav-link text-dark" asp-area="" asp-page="/Index">Pricing</a>
                         </li>
+                        @if (User.IsAdministrator())
+                        {
+                            @* Hiding the link is a convenience, not the control. The page is
+                               guarded by an authorization policy; typing the URL gets a 403
+                               whether or not this link rendered. *@
+                            <li class="nav-item">
+                                <a class="nav-link text-dark" asp-page="/Admin/Webhooks">Webhooks</a>
+                            </li>
+                        }
                     </ul>
                     <ul class="navbar-nav">
                         @if (User.Identity?.IsAuthenticated == true)
