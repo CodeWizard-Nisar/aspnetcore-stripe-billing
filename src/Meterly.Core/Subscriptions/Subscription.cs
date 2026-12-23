@@ -97,22 +97,43 @@ public class Subscription : Entity, IExternallySynced
 
     public string? LastSyncedEventId { get; private set; }
 
-    // TODO(nisar): implement ShouldApply.
-    //
-    // Hint: return true when this entity has never had a provider event applied
-    // (LastSyncedEventAt is null), otherwise compare timestamps. The decision that
-    // actually requires thought is the EQUALS case: Stripe's `created` is
-    // second-granularity, so two genuinely different events can share a timestamp —
-    // for example `customer.subscription.updated` and `invoice.paid` emitted in the
-    // same second when a trial converts. If you reject equal timestamps you will drop
-    // the second one and never apply the conversion. If you accept them you re-apply
-    // on a duplicate delivery of the first. Work out which of those two risks is
-    // already covered elsewhere in the design (look at the unique constraint on
-    // WebhookEvent.StripeEventId) and let that decide the comparison operator.
-    // Write a sentence of justification in the comment — the reasoning is the point,
-    // not the operator.
+    /// <summary>
+    /// Whether an event created at <paramref name="eventCreatedAt"/> is new enough to apply.
+    /// </summary>
+    /// <remarks>
+    /// THE EQUAL CASE IS THE WHOLE DECISION, so here is the reasoning rather than just the
+    /// operator.
+    ///
+    /// Stripe's `created` is second-granularity. Two genuinely different events routinely
+    /// share a timestamp — a trial converting emits `customer.subscription.updated` and
+    /// `invoice.paid` in the same second, and that is the normal case, not a rare one. So the
+    /// operator decides which of two failures we accept:
+    ///
+    ///   REJECT equal (>)  — the second event of any same-second pair is silently dropped and
+    ///                       never applied. The subscription stays on the first event's view
+    ///                       of the world. Nothing in the system corrects this, nothing logs
+    ///                       an error, and the row is simply wrong until a human notices.
+    ///
+    ///   ACCEPT equal (>=) — a redelivery of an already-applied event is applied again.
+    ///
+    /// The second risk is already covered, twice:
+    ///
+    ///   1. A redelivery never gets this far. The unique index on WebhookEvent.StripeEventId
+    ///      means the second delivery of the same event id fails its INSERT, and the endpoint
+    ///      answers 200 without ever queueing it for processing. The only way one event is
+    ///      applied twice is a worker dying after the handler committed but before the row was
+    ///      marked Processed — rare, and the price of at-least-once processing.
+    ///
+    ///   2. Even then it is harmless, because what gets applied is a SNAPSHOT, not a delta.
+    ///      ApplyProviderSnapshot assigns every provider-owned field from the event's copy of
+    ///      the object. Running it twice lands in exactly the state running it once does. If
+    ///      this method ever guarded an incrementing or appending operation, that would no
+    ///      longer hold and this comparison would have to be revisited.
+    ///
+    /// The first risk is covered by nothing at all. So: accept equal.
+    /// </remarks>
     public bool ShouldApply(DateTimeOffset eventCreatedAt)
-        => throw new NotImplementedException("TODO(nisar): see the hint above.");
+        => LastSyncedEventAt is not { } lastSyncedAt || eventCreatedAt >= lastSyncedAt;
 
     public void MarkSynced(string eventId, DateTimeOffset eventCreatedAt)
     {

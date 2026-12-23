@@ -2,6 +2,7 @@ using Meterly.Billing.Catalog;
 using Meterly.Billing.Checkout;
 using Meterly.Billing.Configuration;
 using Meterly.Billing.Webhooks;
+using Meterly.Billing.Webhooks.Handlers;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -100,6 +101,18 @@ public static class BillingServiceCollectionExtensions
         // singleton registry would capture handlers from the root scope and hand every event a
         // DbContext that lives as long as the process.
         services.AddScoped<WebhookEventHandlerRegistry>();
+
+        // THE HANDLERS. Registered against the interface, because the registry asks for
+        // IEnumerable<IWebhookEventHandler> — register a concrete type and it resolves to an
+        // empty registry, which presents not as a startup failure but as every event being
+        // quietly marked Skipped.
+        //
+        // Scoped, so each event's handler gets the DbContext of the scope the processor opened
+        // for it. A singleton handler would capture one DbContext for the life of the process
+        // and accumulate tracked entities until it died.
+        services.AddScoped<IWebhookEventHandler, CheckoutSessionCompletedHandler>();
+        services.AddScoped<IWebhookEventHandler, CheckoutSessionExpiredHandler>();
+        services.AddScoped<IWebhookEventHandler, SubscriptionLifecycleHandler>();
 
         // Singleton, and it creates a scope per event itself. See the remarks on the class.
         services.AddSingleton<WebhookProcessor>();

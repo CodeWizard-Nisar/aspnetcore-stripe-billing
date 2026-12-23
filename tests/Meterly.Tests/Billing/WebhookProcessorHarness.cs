@@ -20,7 +20,7 @@ namespace Meterly.Tests.Billing;
 /// </remarks>
 public sealed class FakeWebhookEventHandler(string eventType) : IWebhookEventHandler
 {
-    public string EventType { get; } = eventType;
+    public IReadOnlyCollection<string> EventTypes { get; } = [eventType];
 
     /// <summary>Stripe event ids this handler was given, in order.</summary>
     public List<string> Handled { get; } = [];

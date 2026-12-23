@@ -216,7 +216,6 @@ Three pieces are marked `// TODO(nisar)` with a hint, and the skipped tests are 
 | `Money.Add` / `Subtract` | What happens when currencies differ — and what zero means |
 | `QuotaCalculator.Calculate` | Whether plan allowance or credits are consumed first, and where overage rounds |
 | `CreditPack.Consume` | Why time is a parameter, and what an expired pack does |
-| `Subscription.ShouldApply` | The equal-timestamp case in the ordering guard |
 
 None of them is boilerplate; each is a place where two answers compile and only one is
 right.

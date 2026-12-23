@@ -452,7 +452,7 @@ make, not an accident to leave.
 
 Five learning exercises, with skipped tests as their specification:
 `Money.Add`/`Subtract`, `QuotaCalculator.Calculate`, `CreditPack.Consume`,
-`Subscription.ShouldApply`, `CheckoutAttempt.IsAbandonedAt`.
+`CheckoutAttempt.IsAbandonedAt`.
 
 ---
 

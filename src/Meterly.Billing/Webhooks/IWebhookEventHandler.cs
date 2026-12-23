@@ -80,8 +80,24 @@ public sealed record WebhookHandlerResult
 /// </remarks>
 public interface IWebhookEventHandler
 {
-    /// <summary>The exact Stripe event type, e.g. "customer.subscription.updated".</summary>
-    string EventType { get; }
+    /// <summary>
+    /// The exact Stripe event types this handler owns, e.g. "customer.subscription.updated".
+    /// </summary>
+    /// <remarks>
+    /// A COLLECTION RATHER THAN A SINGLE TYPE, which is a deliberate change from how this
+    /// interface shipped one step ago. The invariant that matters is "each event type has
+    /// exactly one handler", and the registry still enforces exactly that. The inverse —
+    /// "each handler has exactly one event type" — buys nothing and costs real clarity:
+    /// `customer.subscription.created`, `.updated` and `.deleted` all carry the same
+    /// subscription object and all do the same thing with it, so forcing one class per type
+    /// produces three classes whose only difference is a string constant. Three copies of a
+    /// reconciliation rule is how the copies drift.
+    ///
+    /// The line to hold is that a handler owning several types must do the SAME work for all
+    /// of them. The moment a handler needs `if (eventType == ...)` to decide what to do, it
+    /// is two handlers sharing a file.
+    /// </remarks>
+    IReadOnlyCollection<string> EventTypes { get; }
 
     /// <param name="inboxEvent">
     /// The stored row, including the raw payload. Handlers read it; they must not change its

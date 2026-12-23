@@ -35,16 +35,29 @@ public sealed class WebhookEventHandlerRegistry
 
         foreach (var handler in handlers)
         {
-            ArgumentException.ThrowIfNullOrWhiteSpace(handler.EventType);
-
-            if (!_handlers.TryAdd(handler.EventType, handler))
+            if (handler.EventTypes.Count == 0)
             {
+                // A handler that claims nothing is never reached. Registering one is always a
+                // mistake, and it is one that produces no symptom at all — so it is refused
+                // here rather than discovered later by an event that was silently skipped.
                 throw new InvalidOperationException(
-                    $"Two webhook handlers are registered for '{handler.EventType}': " +
-                    $"{_handlers[handler.EventType].GetType().Name} and " +
-                    $"{handler.GetType().Name}. Exactly one handler may own an event type — " +
-                    "see the remarks on IWebhookEventHandler for why. Merge them into one " +
-                    "handler, or give them distinct event types.");
+                    $"{handler.GetType().Name} declares no event types, so nothing would ever " +
+                    "reach it.");
+            }
+
+            foreach (var eventType in handler.EventTypes)
+            {
+                ArgumentException.ThrowIfNullOrWhiteSpace(eventType);
+
+                if (!_handlers.TryAdd(eventType, handler))
+                {
+                    throw new InvalidOperationException(
+                        $"Two webhook handlers are registered for '{eventType}': " +
+                        $"{_handlers[eventType].GetType().Name} and " +
+                        $"{handler.GetType().Name}. Exactly one handler may own an event type — " +
+                        "see the remarks on IWebhookEventHandler for why. Merge them into one " +
+                        "handler, or give them distinct event types.");
+                }
             }
         }
     }

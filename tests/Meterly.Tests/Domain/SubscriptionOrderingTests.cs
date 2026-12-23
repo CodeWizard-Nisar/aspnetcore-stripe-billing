@@ -20,7 +20,7 @@ public class SubscriptionOrderingTests
         return new Subscription(customer, plan, "sub_test_123", SubscriptionStatus.Trialing);
     }
 
-    [Fact(Skip = "TODO(nisar): implement Subscription.ShouldApply.")]
+    [Fact]
     public void A_subscription_that_has_never_synced_accepts_anything()
     {
         var subscription = NewSubscription();
@@ -32,7 +32,7 @@ public class SubscriptionOrderingTests
         Assert.True(subscription.ShouldApply(T0.AddYears(-1)));
     }
 
-    [Fact(Skip = "TODO(nisar): implement Subscription.ShouldApply.")]
+    [Fact]
     public void A_newer_event_is_applied()
     {
         var subscription = NewSubscription();
@@ -41,7 +41,7 @@ public class SubscriptionOrderingTests
         Assert.True(subscription.ShouldApply(T0.AddSeconds(30)));
     }
 
-    [Fact(Skip = "TODO(nisar): implement Subscription.ShouldApply.")]
+    [Fact]
     public void A_stale_event_is_refused()
     {
         // THE SCENARIO THIS WHOLE MECHANISM EXISTS FOR.
@@ -59,22 +59,59 @@ public class SubscriptionOrderingTests
         Assert.False(subscription.ShouldApply(T0));
     }
 
-    [Fact(Skip = "TODO(nisar): decide the equal-timestamp case, then assert it here.")]
-    public void Two_events_created_in_the_same_second_are_your_design_decision()
+    [Fact]
+    public void An_event_from_the_same_second_is_applied()
     {
-        // Stripe's `created` is second-granularity, so a trial conversion can emit
-        // `customer.subscription.updated` and `invoice.paid` with identical timestamps.
+        // DECIDED: accept equal timestamps.
         //
-        //   Reject equal  -> you drop the second event and never apply the conversion.
-        //   Accept equal  -> a duplicate delivery of the first event is re-applied.
+        // Stripe's `created` is second-granularity, so a trial conversion emits
+        // `customer.subscription.updated` and `invoice.paid` in the SAME second. That is the
+        // normal case, not a rare one.
         //
-        // One of those risks is already handled elsewhere in the design. Find it (look at
-        // the unique index on WebhookEvent.StripeEventId and at what the endpoint does
-        // when it fires), then choose the comparison operator and assert it.
+        //   Reject equal -> the second event of every same-second pair is dropped, silently,
+        //                   forever. Nothing corrects it and nothing logs it.
+        //   Accept equal -> a redelivery of an applied event is applied again.
+        //
+        // The second risk is already covered twice over: the unique index on
+        // WebhookEvent.StripeEventId means a redelivery is never queued for processing at
+        // all, and what gets applied is a SNAPSHOT rather than a delta, so applying it twice
+        // lands in the same state as applying it once. The first risk is covered by nothing.
+        //
+        // This reasoning depends on ApplyProviderSnapshot staying a snapshot. The day this
+        // guard protects an increment or an append, the operator has to be revisited.
         var subscription = NewSubscription();
         subscription.MarkSynced("evt_3", T0);
 
-        Assert.Fail("Assert your chosen equal-timestamp behaviour, and say why in a comment.");
+        Assert.True(subscription.ShouldApply(T0));
+    }
+
+    [Fact]
+    public void Applying_the_same_snapshot_twice_lands_in_the_same_state()
+    {
+        // The assumption the operator above rests on, made explicit so it fails loudly if
+        // ApplyProviderSnapshot ever stops being a pure snapshot.
+        var subscription = NewSubscription();
+        var periodStart = T0;
+        var periodEnd = T0.AddDays(30);
+
+        void Apply() => subscription.ApplyProviderSnapshot(
+            SubscriptionStatus.Active,
+            periodStart,
+            periodEnd,
+            trialEndsAt: null,
+            cancelAtPeriodEnd: false,
+            canceledAt: null,
+            endedAt: null);
+
+        Apply();
+        var afterOnce = (subscription.Status, subscription.CurrentPeriodStart, subscription.CurrentPeriodEnd,
+            subscription.TrialEndsAt, subscription.CancelAtPeriodEnd, subscription.CanceledAt, subscription.EndedAt);
+
+        Apply();
+        var afterTwice = (subscription.Status, subscription.CurrentPeriodStart, subscription.CurrentPeriodEnd,
+            subscription.TrialEndsAt, subscription.CancelAtPeriodEnd, subscription.CanceledAt, subscription.EndedAt);
+
+        Assert.Equal(afterOnce, afterTwice);
     }
 
     [Fact]

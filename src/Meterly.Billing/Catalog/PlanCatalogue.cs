@@ -124,6 +124,64 @@ public sealed class PlanCatalogue
     }
 
     /// <summary>
+    /// Resolves a Stripe price id back to the plan it belongs to.
+    /// </summary>
+    /// <remarks>
+    /// WHY THIS EXISTS AT ALL: checkout goes one way — plan key in, price id out — but
+    /// webhooks arrive the other way round. A `customer.subscription.created` event carries
+    /// `items.data[0].price.id` and nothing else that identifies the plan, so the handler has
+    /// to walk the mapping backwards to find which Plan row to attach the subscription to.
+    ///
+    /// WHY IT RETURNS NULL RATHER THAN THROWING, unlike Resolve: an unrecognised price id is
+    /// not a caller's mistake. It means a subscription exists in Stripe on a price this
+    /// deployment knows nothing about — someone created it in the dashboard, or a price was
+    /// rotated and appsettings was not. That is real and the handler decides what to do about
+    /// it, which differs by case: it cannot create a new subscription row without a plan, but
+    /// it can perfectly well apply a status change to one that already exists.
+    ///
+    /// WHY IT SCANS INSTEAD OF USING A REVERSE DICTIONARY: Prices is keyed by plan key, and
+    /// nothing stops two plan keys sharing a price id in a mistyped configuration. Building
+    /// a reverse dictionary would throw on that duplicate at startup, taking the whole
+    /// application down over a typo in a mapping that is only read on the webhook path. A
+    /// scan over a handful of entries costs nothing and lets FindUnrecognisedKeys report the
+    /// problem instead.
+    ///
+    /// Ordinal and case-SENSITIVE, unlike the plan-key lookup: a Stripe price id is an opaque
+    /// provider identifier, not something a human types. Matching "PRICE_ABC" to "price_abc"
+    /// would be inventing an equivalence Stripe never promised.
+    /// </remarks>
+    public CataloguePlan? ResolveByPriceId(string? priceId)
+    {
+        if (string.IsNullOrWhiteSpace(priceId))
+        {
+            return null;
+        }
+
+        var trimmed = priceId.Trim();
+
+        foreach (var (planKey, configuredPriceId) in Prices)
+        {
+            if (!string.Equals(configuredPriceId?.Trim(), trimmed, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            // Routed back through Resolve rather than constructed here, so a price id mapped
+            // to a plan the domain does not sell — or to Free, which must never have a
+            // subscription behind it — is rejected by exactly the same rules that reject it
+            // at checkout. Two code paths that decide what is sellable is one too many.
+            var lookup = Resolve(planKey);
+
+            if (lookup.IsSuccess)
+            {
+                return lookup.Plan;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// Every plan the domain sells for money that has no price id configured here.
     /// Used at startup to warn loudly rather than discovering it at a customer's checkout.
     /// </summary>

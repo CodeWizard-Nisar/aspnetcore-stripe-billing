@@ -1,3 +1,4 @@
+using Meterly.Core.Integration;
 using Meterly.Billing.Webhooks;
 
 namespace Meterly.Tests.Billing;
@@ -79,5 +80,50 @@ public sealed class WebhookEventHandlerRegistryTests
         Assert.Equal(2, registry.HandledEventTypes.Count);
         Assert.Contains("invoice.paid", registry.HandledEventTypes);
         Assert.Contains("customer.subscription.deleted", registry.HandledEventTypes);
+    }
+
+    [Fact]
+    public void A_handler_can_own_several_event_types()
+    {
+        // The invariant is "one handler per event type", not "one event type per handler".
+        // customer.subscription.created, .updated and .deleted carry the same object and do
+        // the same thing with it; three classes differing by a string constant would be three
+        // places for one rule to drift apart.
+        var handler = new MultiTypeHandler("customer.subscription.created", "customer.subscription.updated");
+        var registry = new WebhookEventHandlerRegistry([handler]);
+
+        Assert.Same(handler, registry.Find("customer.subscription.created"));
+        Assert.Same(handler, registry.Find("customer.subscription.updated"));
+        Assert.Equal(2, registry.HandledEventTypes.Count);
+    }
+
+    [Fact]
+    public void Two_handlers_that_overlap_on_one_event_type_are_refused()
+    {
+        var first = new MultiTypeHandler("invoice.paid", "invoice.payment_failed");
+        var second = new MultiTypeHandler("invoice.payment_failed");
+
+        var exception = Assert.Throws<InvalidOperationException>(
+            () => new WebhookEventHandlerRegistry([first, second]));
+
+        Assert.Contains("invoice.payment_failed", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_handler_that_declares_no_event_types_is_refused()
+    {
+        // Nothing would ever reach it, and the symptom of that is no symptom at all.
+        var exception = Assert.Throws<InvalidOperationException>(
+            () => new WebhookEventHandlerRegistry([new MultiTypeHandler()]));
+
+        Assert.Contains("declares no event types", exception.Message, StringComparison.Ordinal);
+    }
+
+    private sealed class MultiTypeHandler(params string[] eventTypes) : IWebhookEventHandler
+    {
+        public IReadOnlyCollection<string> EventTypes { get; } = eventTypes;
+
+        public Task<WebhookHandlerResult> HandleAsync(WebhookEvent inboxEvent, CancellationToken cancellationToken) =>
+            Task.FromResult(WebhookHandlerResult.Applied());
     }
 }

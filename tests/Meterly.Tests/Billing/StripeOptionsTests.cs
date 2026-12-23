@@ -177,10 +177,20 @@ public sealed class StripeOptionsTests
         Assert.NotNull(processor);
 
         // And the registry really is reachable from a scope, which is where the processor asks
-        // for it.
+        // for it — with the handlers AddMeterlyBilling registered actually in it. Asserting the
+        // event types rather than just a non-null registry is what catches the registration
+        // mistake that matters: registering a handler as its concrete type resolves to an
+        // empty registry, and the symptom of that is not a startup failure but every event
+        // being quietly marked Skipped.
         using var scope = provider.CreateScope();
 
-        Assert.Empty(scope.ServiceProvider.GetRequiredService<WebhookEventHandlerRegistry>().HandledEventTypes);
+        var registry = scope.ServiceProvider.GetRequiredService<WebhookEventHandlerRegistry>();
+
+        Assert.Contains("checkout.session.completed", registry.HandledEventTypes);
+        Assert.Contains("checkout.session.expired", registry.HandledEventTypes);
+        Assert.Contains("customer.subscription.created", registry.HandledEventTypes);
+        Assert.Contains("customer.subscription.updated", registry.HandledEventTypes);
+        Assert.Contains("customer.subscription.deleted", registry.HandledEventTypes);
     }
 
     private static ServiceCollection BuildServices(Dictionary<string, string?> settings)
