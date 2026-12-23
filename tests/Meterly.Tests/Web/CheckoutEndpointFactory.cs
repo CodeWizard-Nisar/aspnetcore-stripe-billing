@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using Meterly.Billing.Checkout;
 using Microsoft.Extensions.DependencyInjection;
@@ -123,8 +124,9 @@ public sealed class MeterlyWebFactory(
                 // sequence and would not be fine under real concurrency.
                 _sqlite = new SqliteDatabase();
 
-                services.AddDbContext<MeterlyDbContext>(options =>
-                    options.UseSqlite(_sqlite.Connection));
+                services.AddDbContext<MeterlyDbContext>(options => options
+                    .UseSqlite(_sqlite.Connection)
+                    .ReplaceService<IModelCustomizer, SqliteModelCustomizer>());
             }
             else
             {

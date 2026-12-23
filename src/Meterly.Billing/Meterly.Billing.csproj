@@ -15,6 +15,22 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Meterly.Core\Meterly.Core.csproj" />
+    <!-- Added in phase 3. The inbox processor needs MeterlyDbContext, and the repo layout
+         assigns webhook processing to this project.
+
+         WHY NOT AN IWebhookInbox INTERFACE IN HERE, implemented over there, which is the
+         textbook answer: it would have exactly one implementation, forever, and its only
+         purpose would be to let a diagram claim a dependency points the other way. The
+         processor is not persistence-agnostic in any meaningful sense — it claims rows with
+         a status-guarded UPDATE and relies on that being atomic. An abstraction that hides
+         the database from code whose correctness depends on the database is a lie with
+         extra files.
+
+         What this DOES cost, stated honestly: Meterly.Billing now carries EF Core and the
+         SQL Server provider transitively, so a unit test of anything in here drags a
+         database stack in with it. The boundary that actually matters is still enforced —
+         ArchitectureTests asserts Meterly.Core never acquires Stripe.net. -->
+    <ProjectReference Include="..\Meterly.Infrastructure\Meterly.Infrastructure.csproj" />
   </ItemGroup>
 
 </Project>

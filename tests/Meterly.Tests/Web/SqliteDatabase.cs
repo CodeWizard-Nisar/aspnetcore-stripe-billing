@@ -1,6 +1,7 @@
 using Meterly.Infrastructure.Persistence;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 
 namespace Meterly.Tests.Web;
 
@@ -48,6 +49,9 @@ public sealed class SqliteDatabase : IDisposable
 
         _options = new DbContextOptionsBuilder<MeterlyDbContext>()
             .UseSqlite(_connection)
+            // SQLite cannot compare or order a DateTimeOffset. Every query the inbox processor
+            // runs does one. See SqliteModelCustomizer.
+            .ReplaceService<IModelCustomizer, SqliteModelCustomizer>()
             .Options;
 
         using var context = new MeterlyDbContext(_options);

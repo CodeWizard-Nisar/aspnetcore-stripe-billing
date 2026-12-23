@@ -4,6 +4,7 @@ using Meterly.Billing.Configuration;
 using Meterly.Billing.Webhooks;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Stripe;
@@ -88,6 +89,20 @@ public static class BillingServiceCollectionExtensions
             sp.GetRequiredService<StripeOptions>().IsWebhookConfigured
                 ? ActivatorUtilities.CreateInstance<StripeWebhookSignatureVerifier>(sp)
                 : ActivatorUtilities.CreateInstance<UnconfiguredWebhookSignatureVerifier>(sp));
+
+        // TryAdd, so a test can register its own schedule before calling this and have it
+        // respected. The defaults are the policy; the seam is for pinning behaviour, not for
+        // configuring retry timing per environment.
+        services.TryAddSingleton<WebhookRetryPolicy>();
+
+        // SCOPED, because handlers are scoped: the registry resolves IWebhookEventHandler from
+        // whatever scope it was built in, and step 4's handlers each need a DbContext. A
+        // singleton registry would capture handlers from the root scope and hand every event a
+        // DbContext that lives as long as the process.
+        services.AddScoped<WebhookEventHandlerRegistry>();
+
+        // Singleton, and it creates a scope per event itself. See the remarks on the class.
+        services.AddSingleton<WebhookProcessor>();
 
         return services;
     }

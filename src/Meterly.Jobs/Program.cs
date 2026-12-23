@@ -1,3 +1,4 @@
+using Meterly.Billing;
 using Meterly.Infrastructure;
 using Meterly.Jobs.Workers;
 
@@ -16,7 +17,12 @@ var builder = Host.CreateApplicationBuilder(args);
 
 builder.Services.AddMeterlyInfrastructure(builder.Configuration);
 
-builder.Services.AddHostedService<HeartbeatWorker>();
+// Added in phase 3: the worker needs the inbox processor and the handler registry. It also
+// picks up StripeOptions, which means this process refuses to start on a live key too — the
+// guard belongs to every process that touches billing, not only the web app.
+builder.Services.AddMeterlyBilling(builder.Configuration);
+
+builder.Services.AddHostedService<WebhookInboxWorker>();
 
 var host = builder.Build();
 await host.RunAsync();

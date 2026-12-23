@@ -1,6 +1,8 @@
 using Meterly.Billing;
 using Meterly.Billing.Configuration;
 using Meterly.Billing.Webhooks;
+using Meterly.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -147,6 +149,38 @@ public sealed class StripeOptionsTests
 
         Assert.IsType<UnconfiguredWebhookSignatureVerifier>(
             provider.GetRequiredService<IWebhookSignatureVerifier>());
+    }
+
+    [Fact]
+    public void The_webhook_processor_resolves_with_scope_validation_on()
+    {
+        var services = BuildServices(new Dictionary<string, string?>
+        {
+            ["Stripe:SecretKey"] = "sk_test_meterly_tests_only",
+            ["Stripe:WebhookSigningSecret"] = "whsec_meterly_tests_only",
+        });
+
+        // The worker's shape: a scoped DbContext under a singleton processor.
+        services.AddDbContext<MeterlyDbContext>(options => options.UseInMemoryDatabase("di-validation"));
+
+        // validateScopes: true is what makes this test worth writing. WebhookProcessor is a
+        // SINGLETON whose collaborators — the handler registry, and through it every handler,
+        // and through those a DbContext — are SCOPED. Inject any of them through the
+        // constructor and the container captures a scoped service in a singleton: the whole
+        // process then shares one DbContext for its entire lifetime, accumulating tracked
+        // entities until it dies. That is why the processor takes IServiceScopeFactory and
+        // opens a scope per event, and this asserts the container agrees.
+        using var provider = services.BuildServiceProvider(validateScopes: true);
+
+        var processor = provider.GetRequiredService<WebhookProcessor>();
+
+        Assert.NotNull(processor);
+
+        // And the registry really is reachable from a scope, which is where the processor asks
+        // for it.
+        using var scope = provider.CreateScope();
+
+        Assert.Empty(scope.ServiceProvider.GetRequiredService<WebhookEventHandlerRegistry>().HandledEventTypes);
     }
 
     private static ServiceCollection BuildServices(Dictionary<string, string?> settings)
