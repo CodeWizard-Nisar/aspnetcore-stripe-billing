@@ -132,16 +132,26 @@ attacker-controlled; the other is guaranteed and authenticated. Only the second 
 
 ### S5. Verify the webhook signature before parsing the body
 
-**Planned — Phase 3.** The rule, stated now so it is not invented under pressure:
+**Implemented** — `StripeWebhookSignatureVerifier`, `WebhookEndpoints`. See
+[webhooks.md](webhooks.md).
 
-- Use `EventUtility.ConstructEvent` with the raw request body bytes and the signing secret.
-  **Never** `JsonSerializer.Deserialize` first and verify after.
-- Read the body with `EnableBuffering` / a raw read. Any middleware that re-serializes it
-  breaks the signature.
-- Enforce a timestamp tolerance (300s here) — it is the replay defence.
-- An unverified payload is attacker-supplied JSON that names your customers and amounts.
-  An endpoint that trusts it is a remote "make me a subscriber" API.
-- The signing secret differs per endpoint and between test and live.
+- `EventUtility.ValidateSignature` over the **raw request body bytes** and the signing
+  secret. **Never** `JsonSerializer.Deserialize` first and verify after.
+- The body is read as bytes and decoded with a **strict** UTF-8 decoder. The default decoder
+  replaces invalid bytes with `U+FFFD`, silently altering the bytes the signature covered.
+- Binding a `[FromBody]` parameter is the classic failure: the framework parses the stream
+  first, and anything re-serialised has different key order or whitespace.
+- A timestamp tolerance (300s) bounds the replay window. Widening it to fix a wrong clock
+  widens the replay window by the same amount.
+- An unverified payload is attacker-supplied JSON that names your customers and amounts. An
+  endpoint that trusts it is a remote "make me a subscriber" API.
+- The signing secret differs per endpoint and between test and live — and `stripe listen`
+  prints its own, which is not a dashboard endpoint's.
+- The envelope is parsed with `System.Text.Json`, not the SDK's typed model: coupling "is
+  this authentic" to "does my SDK understand this payload" loses events at the door, with no
+  row to look at.
+- **Never 200 for a failure.** 503 when the secret is missing, 400 when the signature does
+  not verify. A 200 turns a rotated secret into three days of silently discarded events.
 
 ### S6. Scope every lookup by owner
 
@@ -425,21 +435,41 @@ gets the format wrong. A test asserts every key the page renders resolves.
 
 ### Phase 3 — webhooks
 
-The centrepiece. The inbox table exists; it has no writer yet.
+**Largely implemented.** The endpoint, the inbox, the processor and the handlers for the
+checkout and subscription lifecycle are in. Full treatment in
+[webhooks.md](webhooks.md), including the local `stripe listen` recipe.
 
-- Verify signature on raw bytes, then **store and return 200 fast**; process out of band.
-  Stripe retries on anything but a 2xx, and slow processing inside the handler turns a
-  dependency's bad day into a retry storm.
+What was built, and the rule each piece encodes:
+
+- Verify on raw bytes, then **store one row and return 200 fast**; process out of band.
+  Slow processing inside the handler turns a dependency's bad day into a retry storm.
 - The unique index on `StripeEventId` **is** the exactly-once mechanism. A duplicate insert
-  violating it is the expected path, not an error.
+  violating it is the expected path, not an error — and it is detected by attempting the
+  insert and then asking the database, never by matching a provider-specific error number.
 - `AttemptCount` increments on *claim*, not on failure, so a worker that dies mid-process
-  still counts.
-- Dead-letter after N attempts, visible in admin, requeueable by a human.
+  still consumes budget and a poison row eventually dead-letters.
+- A stalled-row sweep returns rows abandoned by dead workers to `Pending`, **without**
+  resetting the attempt count.
+- Backoff is exponential with **equal jitter**. Handlers fail in groups; a pure exponential
+  makes every one of them due at the same instant.
+- The high-water mark refuses stale events and **accepts equal timestamps** — `created` is
+  second-granularity, so rejecting equal would permanently drop one of the two events a trial
+  conversion emits in the same second.
+- The inbox turns at-least-once *delivery* into at-least-once *processing*, **not**
+  exactly-once. Handler idempotency closes the remaining gap; nothing else will.
 
-**Open question already surfaced:** `checkout.session.expired` will arrive for attempts
-already marked `Failed`, and `MarkExpired` currently has no terminal guard.
-Failed-then-Expired is arguably the more accurate final state — but it is a decision to
-make, not an accident to leave.
+**The open question is now closed.** `checkout.session.expired` arriving for a completed
+attempt is **skipped**, with the reason recorded, and the guard lives at the call site rather
+than in `MarkExpired` — the entity already exposes `IsTerminal`, and a second definition of
+one transition is how the two drift apart. Only the handler can produce the outcome worth
+having: a row in the admin log saying an expiry arrived for an attempt that had already been
+paid. Failed-then-Completed is handled the other way round and deliberately: Stripe's word
+wins over our local guess, because a network error on the way back from a successful call
+means the customer may well have paid.
+
+**Still open in Phase 3:** no `invoice.*` handlers, no admin webhook log or requeue button,
+and SQL Server concurrency is unproven — the duplicate and claim tests run on SQLite, which
+has a different unique-violation error, no `rowversion` and different locking.
 
 ### Phases 4–6
 

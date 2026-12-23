@@ -2,7 +2,23 @@
 
   <PropertyGroup>
     <RootNamespace>Meterly.Jobs</RootNamespace>
-    <UserSecretsId>meterly-aspnetcore-stripe-billing-jobs</UserSecretsId>
+
+    <!--
+      THE SAME UserSecretsId AS Meterly.Web, deliberately, and it used to differ.
+
+      Meterly.Web receives webhooks; Meterly.Jobs applies them. Both read the same Stripe
+      configuration and the same database. With separate secret stores, the `dotnet
+      user-secrets set` command the README gives for Meterly.Web configured the web app and
+      left this process with nothing: no connection string, no price mapping.
+
+      The symptom is not a startup error. The web app accepts and stores
+      events perfectly, and every one of them dead-letters eight attempts later in a process
+      nobody was looking at.
+
+      One store means one place to set a key for the whole application. Two processes sharing
+      a backing database are one deployment, not two.
+    -->
+    <UserSecretsId>meterly-aspnetcore-stripe-billing</UserSecretsId>
   </PropertyGroup>
 
   <ItemGroup>

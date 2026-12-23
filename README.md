@@ -116,7 +116,7 @@ dotnet dev-certs https --trust
 dotnet test
 ```
 
-> 321 tests pass. 16 are **skipped on purpose** — they are the specification for the
+> 324 tests pass. 16 are **skipped on purpose** — they are the specification for the
 > `// TODO(nisar)` exercises described below.
 
 ### Stripe keys (from Phase 2)
@@ -163,10 +163,13 @@ compile and only one is right. The skipped tests are the specification.
   webhook table is an inbox, and why reconciliation never self-heals
 - [docs/checkout.md](docs/checkout.md) — why the attempt row is written before Stripe is
   called, why the idempotency key is per attempt, and why the success page grants nothing
+- [docs/webhooks.md](docs/webhooks.md) — the inbox pattern end to end, the four defences a
+  delivery meets, and **the recipe for running it against real test-mode events** with
+  `stripe listen`, including what to expect and what breaks
 - [docs/playbook.md](docs/playbook.md) — **the consolidated reference**: every security
   rule, trade-off and edge case, marked implemented or planned
 
-Coming in later phases: `docs/webhooks.md`, `docs/idempotency.md`, `docs/testing.md`,
+Coming in later phases: `docs/idempotency.md`, `docs/testing.md`,
 `docs/what-breaks-in-production.md`.
 
 ## Licence
