@@ -68,6 +68,15 @@ services:
       Stripe__SecretKey: "${Stripe__SecretKey:-}"
       Stripe__PublishableKey: "${Stripe__PublishableKey:-}"
       Stripe__WebhookSigningSecret: "${Stripe__WebhookSigningSecret:-}"
+      # User-secrets do NOT exist inside a container — they live in your home directory on
+      # the host. So anything normally set with `dotnet user-secrets` has to arrive here as
+      # an environment variable, or this path runs with the empty placeholders from
+      # appsettings.json. ':' is written '__' in an environment variable.
+      Plans__Prices__pro-monthly: "${Plans__Prices__pro_monthly:-}"
+      Plans__Prices__pro-yearly: "${Plans__Prices__pro_yearly:-}"
+      Plans__Prices__scale-monthly: "${Plans__Prices__scale_monthly:-}"
+      Plans__Prices__scale-yearly: "${Plans__Prices__scale_yearly:-}"
+      Admin__Emails__0: "${Admin__Emails__0:-}"
     ports:
       - "8080:8080"
     healthcheck:
@@ -97,6 +106,15 @@ services:
       ConnectionStrings__Meterly: "Server=sqlserver,1433;Database=Meterly;User Id=sa;Password=${MSSQL_SA_PASSWORD:-Meterly_Dev_Pa55word!};TrustServerCertificate=True;Encrypt=True"
       Stripe__SecretKey: "${Stripe__SecretKey:-}"
       Stripe__WebhookSigningSecret: "${Stripe__WebhookSigningSecret:-}"
+      # THE SAME MAP AS web, and leaving it out of this service specifically is the bug
+      # this project already shipped once. This is the process that runs the handlers: a
+      # subscription webhook carries only items.data[0].price.id, so with no mapping every
+      # new subscription throws, retries eight times and dead-letters -- while checkout
+      # keeps working and every delivery still returns 200.
+      Plans__Prices__pro-monthly: "${Plans__Prices__pro_monthly:-}"
+      Plans__Prices__pro-yearly: "${Plans__Prices__pro_yearly:-}"
+      Plans__Prices__scale-monthly: "${Plans__Prices__scale_monthly:-}"
+      Plans__Prices__scale-yearly: "${Plans__Prices__scale_yearly:-}"
 
 volumes:
   meterly-sqldata:

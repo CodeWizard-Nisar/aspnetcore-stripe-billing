@@ -286,7 +286,7 @@ stripe login
 ```
 
 ```bash
-stripe listen --forward-to https://localhost:5001/webhooks/stripe
+stripe listen --forward-to https://localhost:7021/webhooks/stripe
 ```
 
 `stripe listen` prints a signing secret on startup:
