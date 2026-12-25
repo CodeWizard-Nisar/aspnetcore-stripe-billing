@@ -79,7 +79,10 @@ build if `Meterly.Core` ever acquires a reference to Stripe.net, EF Core or ASP.
 - [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) — the current LTS,
   supported to November 2028. **Do not target .NET 8 or 9**; both left support on
   10 November 2026.
-- Docker, for SQL Server
+- A SQL Server to talk to. Either **Docker** (`docker compose up -d sqlserver`, below), or
+  on Windows **SQL Server LocalDB**, which ships with Visual Studio and needs no Docker and
+  no administrator rights — see
+  [docs/getting-started.md](docs/getting-started.md#no-docker-alternative-sql-server-localdb).
 - [Stripe CLI](https://stripe.com/docs/stripe-cli), from Phase 2
 
 ## Getting started
@@ -88,6 +91,13 @@ build if `Meterly.Core` ever acquires a reference to Stripe.net, EF Core or ASP.
 git clone https://github.com/CodeWizard-Nisar/aspnetcore-stripe-billing.git
 cd aspnetcore-stripe-billing
 ```
+
+```bash
+git checkout develop
+```
+
+> Development happens on `develop`. A clone lands on `main`, so check out `develop` first or
+> you will be looking at an empty repository and wondering where the project went.
 
 ```bash
 docker compose up -d sqlserver

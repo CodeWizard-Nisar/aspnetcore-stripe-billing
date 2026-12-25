@@ -114,24 +114,33 @@ If that prints `MSSQLLocalDB`, you are done — start it:
 sqllocaldb start MSSQLLocalDB
 ```
 
-Then point the app at it. In **`src/Meterly.Web/appsettings.Development.json`** and
-**`src/Meterly.Jobs/appsettings.Development.json`**, replace the `Meterly` connection
-string with:
+Then point the app at it with **user-secrets**, which is one command rather than two file
+edits:
 
-```json
-"Meterly": "Server=(localdb)\\MSSQLLocalDB;Database=Meterly;Trusted_Connection=True;MultipleActiveResultSets=False;TrustServerCertificate=True"
+```bash
+dotnet user-secrets set "ConnectionStrings:Meterly" "Server=(localdb)\MSSQLLocalDB;Database=Meterly;Trusted_Connection=True;MultipleActiveResultSets=False;TrustServerCertificate=True" --project src/Meterly.Web
 ```
 
-Note the doubled backslash — it is a JSON escape, and a single one is a parse error.
-`Trusted_Connection=True` uses your Windows account, so there is no password anywhere.
+`Trusted_Connection=True` uses your Windows account, so there is no password anywhere. Note
+there is only ONE backslash here — this is a shell argument, not JSON.
+
+WHY USER-SECRETS RATHER THAN EDITING `appsettings.Development.json`, which earlier versions
+of this page suggested: that file is **committed**, so editing it leaves a permanent local
+modification that shows up in every `git status`, gets caught in an unrelated commit, and
+then breaks the clone for everybody without LocalDB. User-secrets lives outside the
+repository entirely, and it is read AFTER `appsettings.Development.json`, so it wins.
+
+It also covers both processes at once. `Meterly.Web` and `Meterly.Jobs` share one
+user-secrets store deliberately — they read the same database and the same Stripe
+configuration, so a key set once serves both.
 
 Everything in this project works on LocalDB: the migration's filtered indexes, `rowversion`
 columns and all the rest are full SQL Server engine features, not Enterprise ones. The only
 practical difference is that LocalDB is single-user and stops when idle, which is fine for
 development and irrelevant to any of the billing logic.
 
-> If you take this path, do not commit the changed connection strings — or do, but be aware
-> they will not work for anyone cloning the repo without LocalDB.
+> LocalDB is Windows-only. On macOS or Linux without Docker there is no equivalent — use
+> Docker, or a SQL Server instance somewhere you can reach.
 
 ## 1. Is the container actually running?
 
