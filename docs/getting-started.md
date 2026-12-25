@@ -54,9 +54,44 @@ curl -k https://localhost:7021/health
 
 Work down this list. Each step tells you what the result means, so you are not guessing.
 
+## 0a. Is Docker installed at all?
+
+The first thing to rule out, because its error looks similar to the next one and the fix is
+completely different. On Windows:
+
+```
+docker : The term 'docker' is not recognized as the name of a cmdlet, function, script
+file, or operable program.
+```
+
+or on macOS or Linux, `command not found: docker`. That is the **shell** saying it cannot
+find the program — nothing has tried to reach a daemon yet. Docker Desktop is not installed,
+or it is installed and its directory is not on this shell's `PATH`.
+
+The distinction to keep hold of: a message naming a *pipe*, a *socket* or *the daemon* means
+the CLI exists and the engine is not running, which is step 0 below. A message that the
+command itself was not found means the CLI is not there.
+
+Install Docker Desktop from
+[docker.com/products/docker-desktop](https://www.docker.com/products/docker-desktop/), then
+**open a new terminal**. A running shell keeps the `PATH` it started with, so `docker` stays
+unrecognised in the window you installed from however long you wait — which reads as a
+failed installation and is not one.
+
+```bash
+docker --version
+```
+
+If that prints a version in a fresh terminal and the command still fails elsewhere, it is a
+`PATH` problem in that other shell, not an installation problem.
+
+> On Windows this needs WSL2 and hardware virtualization, and both can be blocked on a
+> managed machine. If the installer will not proceed, do not fight it — the no-Docker option
+> below needs none of it.
+
 ## 0. Is the Docker daemon running at all?
 
-Before anything else. If you see this on Windows:
+Next, if the command exists. If you see this on Windows:
 
 ```
 failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine;
