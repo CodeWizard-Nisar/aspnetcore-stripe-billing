@@ -121,8 +121,15 @@ is not.
 
 Three causes dominate on a managed or corporate machine:
 
+- **WSL is too old**, which Docker Desktop reports in those words. Different state from
+  "missing" and a different command: `wsl --update`, then `wsl --shutdown`, then start
+  Docker Desktop again. Usually needs an elevated PowerShell. `wsl --version` afterwards
+  shows what you ended up with.
 - **WSL2 is not enabled.** Run `wsl --status` in an elevated PowerShell. If WSL is missing,
   `wsl --install` needs administrator rights, which you may not have.
+- **Hardware virtualization is off in the BIOS.** Intel VT-x or AMD-V. Task Manager's
+  Performance tab shows "Virtualization: Disabled" when this is the cause, and no amount of
+  reinstalling fixes it.
 - **Your account is not in the `docker-users` group.** Docker Desktop installs but refuses
   to start. Adding yourself needs an administrator.
 - **Licensing.** Docker Desktop requires a paid subscription for companies above a size
