@@ -125,6 +125,16 @@ Three causes dominate on a managed or corporate machine:
   "missing" and a different command: `wsl --update`, then `wsl --shutdown`, then start
   Docker Desktop again. Usually needs an elevated PowerShell. `wsl --version` afterwards
   shows what you ended up with.
+
+  But check *which* of the two you actually have first, because Docker says "too old" for
+  both and the commands do not overlap. Run `wsl --help`. If the only arguments it lists are
+  `--install`, `--list`, `--status` and `--help`, then **WSL is not installed at all** and
+  what you are talking to is a stub: `--update`, `--shutdown` and `--version` do not exist
+  yet, and running them just prints that same help text, which reads like a syntax error on
+  your part. The fix is `wsl --install --no-distribution` and a restart — no distribution,
+  because Docker Desktop brings its own and a Ubuntu you never use is just a download and a
+  UNIX account to invent. Add `--web-download` if the Microsoft Store is blocked, which on a
+  managed machine it often is.
 - **WSL2 is not enabled.** Run `wsl --status` in an elevated PowerShell. If WSL is missing,
   `wsl --install` needs administrator rights, which you may not have.
 - **Hardware virtualization is off in the BIOS.** Intel VT-x or AMD-V. Task Manager's
